@@ -63,6 +63,14 @@ jobs:
       - run: cargo test -p git-raccoon --test ui --test render_smoke --test site_screenshots -- --test-threads=1
         env:
           GIT_RACCOON_SCREENSHOTS: ${{ runner.temp }}/screenshots
+      # Real merge tools, installed: found where Linux puts them, and a
+      # real merge through KDiff3.
+      - name: Real merge tools (KDiff3, Meld)
+        run: |
+          sudo apt-get install -y kdiff3 meld
+          cargo test -p git-raccoon-core --test real_tools -- --nocapture
+        env:
+          GIT_RACCOON_REAL_TOOLS: kdiff3,meld
       - name: Keep the UI screenshots
         if: always()
         uses: actions/upload-artifact@v4
@@ -95,3 +103,20 @@ jobs:
       - run: cargo build --release --workspace
       - run: cargo test -p git-raccoon-core
       - run: cargo test -p git-raccoon --lib
+      # Real merge tools, installed: found where each system puts them, and
+      # a real merge through KDiff3.
+      - name: Real merge tools on Windows (KDiff3, WinMerge)
+        if: runner.os == 'Windows'
+        run: |
+          choco install kdiff3 winmerge -y --no-progress
+          cargo test -p git-raccoon-core --test real_tools -- --nocapture
+        env:
+          GIT_RACCOON_REAL_TOOLS: kdiff3,winmerge
+      - name: Real merge tools on macOS (KDiff3)
+        if: runner.os == 'macOS'
+        run: |
+          brew install --cask kdiff3
+          xattr -dr com.apple.quarantine /Applications/kdiff3.app || true
+          cargo test -p git-raccoon-core --test real_tools -- --nocapture
+        env:
+          GIT_RACCOON_REAL_TOOLS: kdiff3

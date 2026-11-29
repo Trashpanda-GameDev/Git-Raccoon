@@ -161,7 +161,7 @@ Built on Git's own ways of doing this, so what's set up here works from a termin
 - [x] **What the tools did:** after a merge, "UnityYAMLMerge merged 3 files on its own" (*Review them*) beside the conflicts left, and why a tool left a file, with *Open in UnityYAMLMerge* on its row.
 - [x] **Diff tool:** *Use the merge tool* (the default), *Built in only*, or one of the list; *Open in Beyond Compare* on a commit's file, the working changes, and a request's file.
 - [x] **Editor:** *None*, the editors found, or *Custom command…* with `$FILE` and `$LINE`; *Open in editor* in diffs and the conflict editor, at the line being looked at.
-  - [ ] In file lists (the working changes, a commit's files) and the command palette.
+  - [x] In file lists (the working changes, a commit's files) and the command palette.
 - [x] **Agents:** the merge driver's results in `get_conflicts`.
 - Later: a different merge tool per repository; a team's recommended tools in the repository.
 - [ ] Tried on Windows, macOS and Linux with a real Unity project and at least one other tool.
