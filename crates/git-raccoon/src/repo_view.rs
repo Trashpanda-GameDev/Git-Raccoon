@@ -1777,6 +1777,8 @@ pub struct RepoView {
     /// A branch just pulled into (and where it was): once the history has
     /// reloaded, its new commit is selected and scrolled to, if it moved.
     reveal_branch: Option<(String, String)>,
+    /// A pull under way: the branch, and where it was when it started.
+    pulling_from: Option<(String, String)>,
     /// Commit messages being edited, by commit (not applied yet).
     pub message_drafts: HashMap<String, MessageDraft>,
     /// What changing the selected commit's message would do (or why it
@@ -1924,6 +1926,7 @@ impl RepoView {
             terminals: Default::default(),
             failed_command: None,
             reveal_branch: None,
+            pulling_from: None,
             message_drafts: HashMap::new(),
             message_effects: None,
             effects_task: None,
@@ -2263,6 +2266,12 @@ impl RepoView {
             self.last_fetch = std::time::Instant::now();
             self.auto_fetch_error = None;
         }
+        // Where the branch was before pulling (read now: the history can
+        // reload while the pull runs, already showing it moved).
+        self.pulling_from = matches!(op, Op::Pull { .. })
+            .then(|| self.refs.local.iter().find(|b| b.is_head))
+            .flatten()
+            .map(|b| (b.name.clone(), b.target.clone()));
         let path = self.path().to_string();
         let task_op = op.clone();
         let control = Arc::new(Control {
@@ -3821,13 +3830,9 @@ impl RepoView {
                 .ok()
                 .map(|id| id.trim().to_string());
             }
-            if result.is_ok() && matches!(op, Op::Pull { .. }) {
-                self.reveal_branch = self
-                    .refs
-                    .local
-                    .iter()
-                    .find(|b| b.is_head)
-                    .map(|b| (b.name.clone(), b.target.clone()));
+            let pulled_from = self.pulling_from.take();
+            if result.is_ok() {
+                self.reveal_branch = pulled_from;
             }
             match result {
                 Ok(Some(undo)) => self.undo = Some(undo),
