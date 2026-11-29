@@ -67,7 +67,7 @@ jobs:
       # real merge through KDiff3.
       - name: Real merge tools (KDiff3, Meld)
         run: |
-          sudo apt-get install -y kdiff3 meld
+          for i in 1 2 3; do sudo apt-get install -y kdiff3 meld && break; sleep $((i * 15)); done
           cargo test -p git-raccoon-core --test real_tools -- --nocapture
         env:
           GIT_RACCOON_REAL_TOOLS: kdiff3,meld
@@ -108,14 +108,20 @@ jobs:
       - name: Real merge tools on Windows (KDiff3, WinMerge)
         if: runner.os == 'Windows'
         run: |
-          choco install kdiff3 winmerge -y --no-progress
+          # The package server times out now and then: tried again.
+          for ($i = 1; $i -le 4; $i++) {
+            choco install kdiff3 winmerge -y --no-progress
+            if ($LASTEXITCODE -eq 0) { break }
+            Start-Sleep -Seconds (15 * $i)
+          }
+          if ($LASTEXITCODE -ne 0) { exit 1 }
           cargo test -p git-raccoon-core --test real_tools -- --nocapture
         env:
           GIT_RACCOON_REAL_TOOLS: kdiff3,winmerge
       - name: Real merge tools on macOS (KDiff3)
         if: runner.os == 'macOS'
         run: |
-          brew install --cask kdiff3
+          for i in 1 2 3; do brew install --cask kdiff3 && break; sleep $((i * 15)); done
           xattr -dr com.apple.quarantine /Applications/kdiff3.app || true
           cargo test -p git-raccoon-core --test real_tools -- --nocapture
         env:

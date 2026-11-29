@@ -6640,13 +6640,19 @@ fn renewing_gitlab() -> String {
             let mut reader = BufReader::new(stream.try_clone().unwrap());
             let mut first = String::new();
             let _ = reader.read_line(&mut first);
-            let (mut line, mut fresh) = (String::new(), false);
+            let (mut line, mut fresh, mut length) = (String::new(), false, 0);
             while reader.read_line(&mut line).unwrap_or(0) > 0 && line != "\r\n" {
-                fresh |= line
-                    .to_lowercase()
-                    .starts_with("authorization: bearer fresh");
+                let lower = line.to_lowercase();
+                fresh |= lower.starts_with("authorization: bearer fresh");
+                if let Some(n) = lower.strip_prefix("content-length:") {
+                    length = n.trim().parse().unwrap_or(0);
+                }
                 line.clear();
             }
+            // The body read too: closing with it unread resets the
+            // connection, and the answer can be lost.
+            let mut body = vec![0; length];
+            let _ = std::io::Read::read_exact(&mut reader, &mut body);
             let (status, body) = if first.starts_with("POST /oauth/token") {
                 (
                     200,

@@ -171,7 +171,7 @@ pub fn session(account: &Account, project: &Project) -> Result<Session, String> 
 
 /// An account's token, renewing an expired GitLab sign-in first.
 pub(super) fn token(account: &Account) -> Result<String, String> {
-    token_renewing(account, false).map(|(t, _)| t)
+    token_renewing(account, None).map(|(t, _)| t)
 }
 
 /// Renewing is one at a time: GitLab renews a sign-in once and retires the
@@ -179,12 +179,19 @@ pub(super) fn token(account: &Account) -> Result<String, String> {
 /// repository opens) would leave whichever saved last, maybe retired.
 static RENEWING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// The token, renewed first when it has expired, or `now` (GitLab turned
-/// it down): and whether it was renewed.
-fn token_renewing(account: &Account, now: bool) -> Result<(String, bool), String> {
+/// The token, renewed first when it has expired, or when the forge turned
+/// down `refused` (still the token saved): and whether it's a new one.
+fn token_renewing(account: &Account, refused: Option<&str>) -> Result<(String, bool), String> {
     let _one_at_a_time = RENEWING.lock().unwrap_or_else(|e| e.into_inner());
     // Read under the lock: another may have just renewed it.
     let mut secret = load(account)?;
+    // Turned down, but renewed meanwhile (by whatever else was turned down
+    // with it): the new one, without renewing again, which would spend the
+    // refresh token GitLab has just retired.
+    if refused.is_some_and(|r| r != secret.token) {
+        return Ok((secret.token, true));
+    }
+    let now = refused.is_some();
     let Some(refresh) = secret.refresh.clone() else {
         return Ok((secret.token, false));
     };
@@ -209,10 +216,16 @@ fn token_renewing(account: &Account, now: bool) -> Result<(String, bool), String
     Ok((secret.token, true))
 }
 
-/// The forge turned the account's token down: renews it, if it can be
-/// (a GitLab sign-in through the browser). Whether it was.
-pub fn renew(account: &Account) -> bool {
-    matches!(token_renewing(account, true), Ok((_, true)))
+/// The forge turned the account's token `refused` down: renews it, if it
+/// can be (a GitLab sign-in through the browser), unless it already has
+/// been since. Whether there's a new one to try.
+pub fn renew(account: &Account, refused: &str) -> bool {
+    matches!(token_renewing(account, Some(refused)), Ok((_, true)))
+}
+
+/// The token saved for `account`, as it is (not renewed).
+pub fn saved_token(account: &Account) -> Option<String> {
+    load(account).ok().map(|s| s.token)
 }
 
 /// What Git asks for when it signs in over HTTPS.
@@ -428,7 +441,7 @@ mod tests {
         let far = crate::settings::now() + 3600;
         let account = browser_account(&base, "refused", far);
         assert_eq!(token(&account).unwrap(), "old", "not expired: as it is");
-        assert!(renew(&account));
+        assert!(renew(&account, "old"));
         assert_eq!(token(&account).unwrap(), "fresh");
         assert_eq!(load(&account).unwrap().refresh.as_deref(), Some("r1"));
         assert!(
@@ -450,7 +463,35 @@ mod tests {
             },
         )
         .unwrap();
-        assert!(!renew(&own));
+        assert!(!renew(&own, "glpat"));
+    }
+
+    #[test]
+    fn renews_once_when_two_are_turned_down_with_the_same_token() {
+        // Requests and issues both turned down with "old": the first renews
+        // it; the second finds it renewed, and doesn't spend the refresh
+        // token again (GitLab would turn that down).
+        let (base, seen) = mock::serve(vec![
+            (
+                200,
+                r#"{"access_token": "fresh", "refresh_token": "r2", "expires_in": 7200}"#.into(),
+            ),
+            (400, r#"{"error": "invalid_grant"}"#.into()),
+        ]);
+        let far = crate::settings::now() + 3600;
+        let account = browser_account(&base, "twice", far);
+        let both: Vec<bool> = (0..2)
+            .map(|_| {
+                let a = account.clone();
+                std::thread::spawn(move || renew(&a, "old"))
+            })
+            .collect::<Vec<_>>()
+            .into_iter()
+            .map(|t| t.join().unwrap())
+            .collect();
+        assert_eq!(both, [true, true], "both have a new token to try");
+        assert_eq!(seen.lock().unwrap().len(), 1, "renewed once");
+        assert_eq!(token(&account).unwrap(), "fresh");
     }
 
     #[test]

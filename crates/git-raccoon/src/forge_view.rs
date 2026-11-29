@@ -249,6 +249,9 @@ impl ForgeView {
         };
         let project = self.project.clone();
         self.loading = Some(Task::spawn(ctx, move || {
+            // The token these go with (if it's turned down, and another
+            // load renews it meanwhile, that one's new token is used).
+            let used = forge::accounts::saved_token(&account).unwrap_or_default();
             let list = || match forge::accounts::session(&account, &project) {
                 Ok(s) => (s.requests(1), s.issues(1)),
                 Err(e) => (Err(e.clone()), Err(e)),
@@ -259,7 +262,7 @@ impl ForgeView {
             let refused =
                 |e: Option<&String>| e.is_some_and(|e| forge::http::is_sign_in_refused(e));
             if (refused(lists.0.as_ref().err()) || refused(lists.1.as_ref().err()))
-                && forge::accounts::renew(&account)
+                && forge::accounts::renew(&account, &used)
             {
                 return list();
             }
