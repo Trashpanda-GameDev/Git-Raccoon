@@ -13,6 +13,7 @@ use git_raccoon_core::interactive::{self, Step};
 use git_raccoon_core::merge::{self, MergeMode};
 use git_raccoon_core::refs::{self, Refs};
 use git_raccoon_core::repo::{GraphCommit, History};
+use git_raccoon_core::reword;
 use git_raccoon_core::rewrite::{self, ResetMode};
 use git_raccoon_core::stage::{self, Pick};
 use git_raccoon_core::sync::{self, Progress, PullMode};
@@ -144,6 +145,25 @@ pub enum Source {
 
 /// A diff: where from, the file, and whether it's the whole file.
 pub type DiffKey = (Source, String, bool);
+
+/// A commit's message being edited, before it's applied.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct MessageDraft {
+    pub summary: String,
+    pub body: String,
+}
+
+impl MessageDraft {
+    /// The whole message, as Git takes it.
+    pub fn message(&self) -> String {
+        let (summary, body) = (self.summary.trim(), self.body.trim());
+        if body.is_empty() {
+            summary.to_string()
+        } else {
+            format!("{summary}\n\n{body}")
+        }
+    }
+}
 
 /// The commit message being written.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -399,6 +419,19 @@ pub enum Op {
         to: String,
     },
     Rebase(String),
+    /// Give commit `id` a new message (moving branches stacked on it, with
+    /// `move_stacked`).
+    Reword {
+        id: String,
+        message: String,
+        move_stacked: bool,
+    },
+    /// Move a branch back from `expected` to `to` (undoing a move).
+    MoveBranch {
+        name: String,
+        expected: String,
+        to: String,
+    },
     /// Rewrite the commits after `base` following `steps` (oldest first).
     InteractiveRebase {
         base: String,
@@ -514,6 +547,7 @@ impl Op {
             | Op::Merge { .. }
             | Op::Rebase(_)
             | Op::InteractiveRebase { .. }
+            | Op::Reword { .. }
             | Op::CherryPick(_)
             | Op::Revert(_)
             | Op::Reset { .. }
@@ -708,6 +742,14 @@ impl Op {
             Op::UndoMixedReset { expected, to } => undo::reset_mixed(path, &expected, &to),
             Op::Rebase(onto) => rewrite::rebase(path, &onto),
             Op::InteractiveRebase { base, steps } => interactive::run(path, &base, &steps),
+            Op::Reword {
+                id,
+                message,
+                move_stacked,
+            } => reword::reword(path, &id, &message, move_stacked).map(drop),
+            Op::MoveBranch { name, expected, to } => {
+                reword::move_branch(path, &name, &expected, &to)
+            }
             Op::CherryPick(id) => rewrite::cherry_pick(path, &id),
             Op::Revert(id) => rewrite::revert(path, &id),
             Op::Reset { id, mode } => rewrite::reset(path, &id, mode),
@@ -778,6 +820,8 @@ impl Op {
             }
             Op::ResetKeep { .. } | Op::UndoMixedReset { .. } => "undo",
             Op::Rebase(_) | Op::InteractiveRebase { .. } => "rebase",
+            Op::Reword { .. } => "edit the message",
+            Op::MoveBranch { .. } => "undo",
             Op::CherryPick(_) => "cherry-pick",
             Op::Revert(_) => "revert",
             Op::Reset { .. } => "reset",
@@ -929,6 +973,16 @@ impl Before {
             }
             Op::Stash { .. } => b.stash_top = stash::top(path).ok().flatten(),
             Op::StashThen(inner) => return Before::capture(inner, path),
+            Op::Reword { id, .. } => {
+                b.head = undo::head_id(path).ok().flatten();
+                // The branches that may move along, and where they were.
+                b.tips = reword::effects(path, id)
+                    .map(|e| e.stacked)
+                    .unwrap_or_default()
+                    .into_iter()
+                    .filter_map(|n| Some((n.clone(), branch::tip(path, &n).ok()?, None)))
+                    .collect();
+            }
             Op::Rebase(_)
             | Op::InteractiveRebase { .. }
             | Op::CherryPick(_)
@@ -1152,6 +1206,28 @@ fn undo_for(op: &Op, before: Before, path: &str) -> Option<Undoable> {
             ops.push(Op::StashPop(top));
             u.op = Op::Then(ops);
             return Some(u);
+        }
+        Op::Reword { .. } => {
+            let (from, now) = (before.head?, undo::head_id(path).ok()??);
+            if from == now {
+                return None;
+            }
+            let mut ops = vec![Op::ResetKeep {
+                expected: now,
+                to: from,
+            }];
+            for (name, was, _) in before.tips {
+                if let Ok(tip) = branch::tip(path, &name)
+                    && tip != was
+                {
+                    ops.push(Op::MoveBranch {
+                        name,
+                        expected: tip,
+                        to: was,
+                    });
+                }
+            }
+            ("Undo edit message".to_string(), ops)
         }
         Op::Rebase(_)
         | Op::InteractiveRebase { .. }
@@ -1701,6 +1777,22 @@ pub struct RepoView {
     /// A branch just pulled into (and where it was): once the history has
     /// reloaded, its new commit is selected and scrolled to, if it moved.
     reveal_branch: Option<(String, String)>,
+    /// Commit messages being edited, by commit (not applied yet).
+    pub message_drafts: HashMap<String, MessageDraft>,
+    /// What changing the selected commit's message would do (or why it
+    /// can't), and the check under way.
+    message_effects: Option<(String, Result<reword::Effects, String>)>,
+    effects_task: Option<(String, Task<Result<reword::Effects, String>>)>,
+    /// Move branches stacked on an edited commit along with it.
+    pub move_stacked: bool,
+    /// Put the cursor in the selected commit's summary, once it can be
+    /// edited.
+    pub focus_message: bool,
+    /// A message being applied: the commit, and how many commits come
+    /// after it (to find it again afterwards).
+    rewording: Option<(String, usize)>,
+    /// Select this commit once the history has reloaded.
+    reveal_commit: Option<String>,
     /// While something's in progress: its conflicted files (how each
     /// conflicts), the files resolved since it started, and whether the
     /// history is shown in place of the conflicts' overview.
@@ -1832,6 +1924,13 @@ impl RepoView {
             terminals: Default::default(),
             failed_command: None,
             reveal_branch: None,
+            message_drafts: HashMap::new(),
+            message_effects: None,
+            effects_task: None,
+            move_stacked: true,
+            focus_message: false,
+            rewording: None,
+            reveal_commit: None,
             conflict_files: Vec::new(),
             resolved_here: std::collections::BTreeSet::new(),
             history_over_conflicts: false,
@@ -3655,6 +3754,7 @@ impl RepoView {
             self.pick_anchor = None;
         }
         self.details.poll();
+        self.check_message_effects(ctx);
         self.diff.poll();
         self.images.poll();
         self.search.poll();
@@ -3710,6 +3810,17 @@ impl RepoView {
             }
             self.picked.clear();
             self.pick_anchor = None;
+            if let Some((old, after)) = self.rewording.take()
+                && result.is_ok()
+            {
+                self.message_drafts.remove(&old);
+                self.reveal_commit = git_raccoon_core::git_output(
+                    self.path(),
+                    &["rev-parse", &format!("HEAD~{after}")],
+                )
+                .ok()
+                .map(|id| id.trim().to_string());
+            }
             if result.is_ok() && matches!(op, Op::Pull { .. }) {
                 self.reveal_branch = self
                     .refs
@@ -3828,6 +3939,14 @@ impl RepoView {
     /// Takes in a newly read status. An open working diff is reloaded, and
     /// closed if its file is no longer changed.
     fn set_status(&mut self, status: Option<WorkingStatus>) {
+        // Something started or finished: what can be edited changes.
+        let busy = |s: Option<&WorkingStatus>| {
+            s.and_then(|s| s.in_progress.as_ref())
+                .map(|p| p.what.clone())
+        };
+        if busy(self.status.as_ref()) != busy(status.as_ref()) {
+            self.message_effects = None;
+        }
         self.bisect.status_changed();
         self.rule_tool = None;
         self.tool_results = if status.as_ref().is_some_and(|s| s.in_progress.is_some()) {
@@ -3961,6 +4080,10 @@ impl RepoView {
             sel.row = self.history.locate(&sel.id);
         }
         self.search.restart(&self.history);
+        self.message_effects = None;
+        if let Some(id) = self.reveal_commit.take() {
+            self.select(&id);
+        }
         // Pulled: where the branch is now, in view.
         if let Some((name, before)) = self.reveal_branch.take()
             && let Some(b) = self.refs.local.iter().find(|b| b.name == name)
@@ -3969,6 +4092,59 @@ impl RepoView {
             let id = b.target.clone();
             self.select(&id);
         }
+    }
+
+    /// What changing commit `id`'s message would do, or why it can't be
+    /// changed: `None` while that's being worked out.
+    pub fn message_effects(&self, id: &str) -> Option<&Result<reword::Effects, String>> {
+        self.message_effects
+            .as_ref()
+            .filter(|(of, _)| of == id)
+            .map(|(_, e)| e)
+    }
+
+    /// Works out (in the background) what editing the selected commit's
+    /// message would do, when that isn't known yet.
+    fn check_message_effects(&mut self, ctx: &egui::Context) {
+        if let Some((id, task)) = &self.effects_task
+            && let Some(result) = task.poll()
+        {
+            self.message_effects = Some((id.clone(), result));
+            self.effects_task = None;
+        }
+        let Some(id) = self.selected.as_ref().map(|s| s.id.clone()) else {
+            return;
+        };
+        if self.message_effects(&id).is_some()
+            || self.effects_task.as_ref().is_some_and(|(of, _)| *of == id)
+            || self.stash(&id).is_some()
+        {
+            return;
+        }
+        let path = self.path().to_string();
+        let of = id.clone();
+        self.effects_task = Some((id, Task::spawn(ctx, move || reword::effects(&path, &of))));
+    }
+
+    /// Gives commit `id` the message in its draft.
+    pub fn apply_message(&mut self, ctx: &egui::Context, id: &str) {
+        let Some(draft) = self.message_drafts.get(id) else {
+            return;
+        };
+        let after = match self.message_effects(id) {
+            Some(Ok(e)) => e.after,
+            _ => return,
+        };
+        let message = draft.message();
+        self.rewording = Some((id.to_string(), after));
+        self.run(
+            ctx,
+            Op::Reword {
+                id: id.to_string(),
+                message,
+                move_stacked: self.move_stacked,
+            },
+        );
     }
 
     /// Selects a commit by id and scrolls to it.

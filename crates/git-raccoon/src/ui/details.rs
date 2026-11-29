@@ -2,9 +2,13 @@
 
 use eframe::egui::{self, Pos2, Rect, RichText, Sense, Stroke};
 use egui_phosphor::regular as icon;
+use std::collections::HashMap;
+
 use git_raccoon_core::details::{ChangedFile, CommitDetails, Person};
+use git_raccoon_core::reword::Effects;
 
 use crate::format;
+use crate::repo_view::MessageDraft;
 use crate::theme;
 use crate::ui::file_list::{self, Shown};
 use crate::ui::widgets;
@@ -18,6 +22,54 @@ pub enum Action {
     /// Switch changed files between paths and folders.
     ToggleTree,
     Close,
+    /// Give the commit the message in its draft.
+    ApplyMessage,
+}
+
+/// Editing a commit's message, right where it's shown.
+pub struct MessageEdit<'a> {
+    /// Messages being edited, by commit.
+    pub drafts: &'a mut HashMap<String, MessageDraft>,
+    /// What applying would do, or why it can't be edited (`None` while
+    /// that's being worked out).
+    pub effects: Option<&'a Result<Effects, String>>,
+    /// Move branches stacked on it along.
+    pub move_stacked: &'a mut bool,
+    /// Something's running: it waits.
+    pub busy: bool,
+    /// Put the cursor in the summary (once it can be edited).
+    pub focus: &'a mut bool,
+}
+
+/// What's shown: a stash (with its buttons), or a commit (its message
+/// editable).
+pub enum Viewing<'a> {
+    /// `busy` disables its buttons.
+    Stash {
+        busy: bool,
+    },
+    Commit(MessageEdit<'a>),
+}
+
+/// The summary's field (to put the cursor in it).
+pub fn summary_id() -> egui::Id {
+    egui::Id::new("commit-message-summary")
+}
+
+fn body_id() -> egui::Id {
+    egui::Id::new("commit-message-body")
+}
+
+fn had_focus_id() -> egui::Id {
+    egui::Id::new("commit-message-had-focus")
+}
+
+/// Whether the message's fields had the cursor (as of the last frame): Esc
+/// is theirs then. egui takes the focus away on Esc before they're drawn.
+pub fn message_had_focus(ctx: &egui::Context) -> bool {
+    let frame = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(had_focus_id()))
+        .is_some_and(|at| at + 1 >= frame)
 }
 
 /// How the changed files are shown.
@@ -47,9 +99,12 @@ pub fn show(
     loading: bool,
     files: Files<'_>,
     now: i64,
-    // For a stash: its controls are shown (`busy` disables them).
-    stash: Option<bool>,
+    what: Viewing<'_>,
 ) -> Option<Action> {
+    let (stash, edit) = match what {
+        Viewing::Stash { busy } => (Some(busy), None),
+        Viewing::Commit(edit) => (None, Some(edit)),
+    };
     let Files {
         active: active_file,
         tree,
@@ -138,16 +193,24 @@ pub fn show(
         .auto_shrink([false, false])
         .show(ui, |ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
-            if d.summary.is_empty() {
-                ui.label(RichText::new("(no message)").color(theme::muted()));
+            if let Some(edit) = edit {
+                if message(ui, id, d, edit) {
+                    action = Some(Action::ApplyMessage);
+                }
             } else {
-                ui.add(egui::Label::new(RichText::new(&d.summary).size(15.0).strong()).wrap());
-            }
-            for para in format::unwrap_paragraphs(&d.body) {
-                ui.add(
-                    egui::Label::new(RichText::new(para).color(theme::text().gamma_multiply(0.85)))
+                if d.summary.is_empty() {
+                    ui.label(RichText::new("(no message)").color(theme::muted()));
+                } else {
+                    ui.add(egui::Label::new(RichText::new(&d.summary).size(15.0).strong()).wrap());
+                }
+                for para in format::unwrap_paragraphs(&d.body) {
+                    ui.add(
+                        egui::Label::new(
+                            RichText::new(para).color(theme::text().gamma_multiply(0.85)),
+                        )
                         .wrap(),
-                );
+                    );
+                }
             }
 
             person(ui, &d.author, "authored", now);
@@ -340,4 +403,266 @@ pub fn file_row_shown(
         theme::text(),
     );
     response.on_hover_text(&f.path)
+}
+
+/// A commit's summary and description, as fields: editable when it can
+/// be edited, with Apply and Discard once changed (and what applying will
+/// do). Returns whether Apply was asked for.
+fn message(ui: &mut egui::Ui, id: &str, d: &CommitDetails, edit: MessageEdit<'_>) -> bool {
+    let MessageEdit {
+        drafts,
+        effects,
+        move_stacked,
+        busy,
+        focus,
+    } = edit;
+    let original = MessageDraft {
+        summary: d.summary.clone(),
+        body: d.body.trim().to_string(),
+    };
+    let why_not = match effects {
+        Some(Err(why)) => Some(why.as_str()),
+        _ => None,
+    };
+    let editable = matches!(effects, Some(Ok(_)));
+    let mut draft = drafts.get(id).cloned().unwrap_or_else(|| original.clone());
+    let in_fields = ui.memory(|m| m.has_focus(summary_id()) || m.has_focus(body_id()))
+        || message_had_focus(ui.ctx());
+    // Ctrl+Enter applies (before the description takes it as a new line).
+    let mut apply = editable
+        && in_fields
+        && ui.input_mut(|i| i.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+    let changed_before = drafts.contains_key(id);
+    // Esc in them puts the message back (read before the fields take it).
+    let escaped = in_fields && ui.input(|i| i.key_pressed(egui::Key::Escape));
+
+    if *focus && effects.is_some() {
+        *focus = false;
+        if editable {
+            ui.memory_mut(|m| m.request_focus(summary_id()));
+        }
+    }
+    let width = ui.available_width();
+    let summary = if editable {
+        ui.add(
+            egui::TextEdit::singleline(&mut draft.summary)
+                .id(summary_id())
+                .font(egui::FontId::new(15.0, theme::bold()))
+                .text_color(theme::text())
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 3)))
+                .desired_width(width)
+                .hint_text("A summary"),
+        )
+    } else {
+        let mut text = d.summary.as_str();
+        ui.add(
+            egui::TextEdit::singleline(&mut text)
+                .id(summary_id())
+                .font(egui::FontId::new(15.0, theme::bold()))
+                .text_color(theme::text())
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 3)))
+                .desired_width(width),
+        )
+    };
+    ui.ctx()
+        .accesskit_node_builder(summary.id, |n| n.set_label("Commit summary"));
+    let body = if editable {
+        ui.add(
+            egui::TextEdit::multiline(&mut draft.body)
+                .id(body_id())
+                .text_color(theme::text().gamma_multiply(0.85))
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 3)))
+                .desired_rows(1)
+                .desired_width(width)
+                .hint_text(
+                    RichText::new("Add a description").color(theme::muted().gamma_multiply(0.6)),
+                ),
+        )
+    } else if d.body.trim().is_empty() {
+        // Nothing to show, and nothing to type into.
+        ui.allocate_response(egui::Vec2::ZERO, Sense::hover())
+    } else {
+        let mut text = d.body.trim();
+        ui.add(
+            egui::TextEdit::multiline(&mut text)
+                .id(body_id())
+                .text_color(theme::text().gamma_multiply(0.85))
+                .frame(egui::Frame::NONE.inner_margin(egui::Margin::symmetric(5, 3)))
+                .desired_rows(1)
+                .desired_width(width),
+        )
+    };
+    ui.ctx()
+        .accesskit_node_builder(body.id, |n| n.set_label("Commit description"));
+
+    // The fields look like the text they are; a frame shows they're fields.
+    for field in [&summary, &body] {
+        let stroke = if field.has_focus() && editable {
+            Some(theme::accent())
+        } else if changed_before {
+            Some(theme::border())
+        } else if field.hovered() {
+            Some(theme::border().gamma_multiply(0.7))
+        } else {
+            None
+        };
+        if let Some(colour) = stroke {
+            ui.painter().rect_stroke(
+                field.rect.expand(1.0),
+                5.0,
+                Stroke::new(1.0, colour),
+                egui::StrokeKind::Inside,
+            );
+        }
+    }
+    if let Some(why) = why_not {
+        let lock = egui::pos2(summary.rect.right() - 10.0, summary.rect.center().y);
+        ui.painter().text(
+            lock,
+            egui::Align2::CENTER_CENTER,
+            icon::LOCK_SIMPLE,
+            theme::body(12.0),
+            theme::muted(),
+        );
+        let tip = format!("Can't edit this message: {why}");
+        summary.clone().on_hover_text(&tip);
+        body.clone().on_hover_text(&tip);
+    } else if editable && !changed_before && !summary.has_focus() && !body.has_focus() {
+        summary.clone().on_hover_text("Click to edit the message");
+        body.clone().on_hover_text("Click to edit the message");
+    }
+
+    let focused = summary.has_focus() || body.has_focus();
+    if focused {
+        let frame = ui.ctx().cumulative_pass_nr();
+        ui.data_mut(|d| d.insert_temp(had_focus_id(), frame));
+    } else {
+        ui.data_mut(|d| d.remove::<u64>(had_focus_id()));
+    }
+    if escaped {
+        draft = original.clone();
+    }
+    if !editable {
+        return false;
+    }
+    if draft == original {
+        drafts.remove(id);
+        return false;
+    }
+    drafts.insert(id.to_string(), draft.clone());
+
+    ui.label(
+        RichText::new(format!("{}  Edited, not applied", icon::CIRCLE))
+            .size(12.0)
+            .color(theme::modified()),
+    );
+    if let Some(Ok(e)) = effects {
+        notes(ui, e, move_stacked);
+    }
+    let empty = draft.summary.trim().is_empty();
+    let mut discard = false;
+    ui.horizontal(|ui| {
+        let b = ui
+            .add_enabled(
+                !busy && !empty,
+                egui::Button::new(RichText::new("Apply").color(theme::on_accent()).strong())
+                    .fill(theme::accent_fill())
+                    .shortcut_text("Ctrl+Enter"),
+            )
+            .on_disabled_hover_text(if empty {
+                "The summary can't be empty"
+            } else {
+                "Waiting for what's running"
+            });
+        ui.ctx()
+            .accesskit_node_builder(b.id, |n| n.set_label("Apply the new message"));
+        if b.clicked() {
+            apply = true;
+        }
+        let x = ui.add(egui::Button::new("Discard").shortcut_text("Esc"));
+        ui.ctx()
+            .accesskit_node_builder(x.id, |n| n.set_label("Discard the edit"));
+        if x.clicked() {
+            discard = true;
+        }
+    });
+    if discard {
+        drafts.remove(id);
+        return false;
+    }
+    apply && !busy && !empty
+}
+
+/// What applying a new message will do, said before it's applied.
+fn notes(ui: &mut egui::Ui, e: &Effects, move_stacked: &mut bool) {
+    let note = |ui: &mut egui::Ui, glyph: &str, warn: bool, add: &mut dyn FnMut(&mut egui::Ui)| {
+        egui::Frame::new()
+            .fill(if warn {
+                theme::modified().gamma_multiply(0.15)
+            } else {
+                theme::bg_hover()
+            })
+            .corner_radius(6.0)
+            .inner_margin(egui::Margin::symmetric(8, 6))
+            .show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal_wrapped(|ui| {
+                    ui.spacing_mut().item_spacing.x = 4.0;
+                    ui.label(RichText::new(glyph).color(if warn {
+                        theme::modified()
+                    } else {
+                        theme::muted()
+                    }));
+                    add(ui);
+                });
+            });
+    };
+    let names = |list: &[String]| match list {
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+        [] => String::new(),
+    };
+    ui.spacing_mut().item_spacing.y = 6.0;
+    if !e.pushed.is_empty() {
+        note(ui, icon::WARNING, true, &mut |ui| {
+            ui.label(format!(
+                "Already on {}: afterwards you'll need to force-push (Push offers it, safely).",
+                names(&e.pushed)
+            ));
+        });
+    }
+    if e.after > 0 {
+        note(ui, icon::ARROWS_CLOCKWISE, false, &mut |ui| {
+            let n = e.after;
+            ui.label(if n == 1 {
+                "Rewrites the commit after it too: it gets a new SHA.".to_string()
+            } else {
+                format!("Rewrites the {n} commits after it too: they get new SHAs.")
+            });
+        });
+    }
+    if !e.stacked.is_empty() {
+        note(ui, icon::GIT_BRANCH, false, &mut |ui| {
+            let list = names(&e.stacked);
+            if e.can_move {
+                ui.checkbox(move_stacked, format!("Move {list} along"))
+                    .on_hover_text("They point at this commit or one after it: moved, they keep up with the new message");
+            } else {
+                ui.label(format!(
+                    "{list} keep the old commits: moving them along needs Git 2.38 or later."
+                ));
+            }
+        });
+    }
+    if !e.keep_old.is_empty() {
+        note(ui, icon::GIT_FORK, false, &mut |ui| {
+            let n = e.keep_old.len();
+            ui.label(format!(
+                "{} also {} this commit and {} the old message.",
+                names(&e.keep_old),
+                if n == 1 { "has" } else { "have" },
+                if n == 1 { "keeps" } else { "keep" },
+            ));
+        });
+    }
 }

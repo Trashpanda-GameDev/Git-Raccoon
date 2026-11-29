@@ -11,6 +11,7 @@ release page). Newest first; a version's heading is just its number.
   - **When an operation fails**, *Run it in the terminal* puts its Git command at the prompt, to run yourself and see all Git says.
   - **Finding which commit broke something** can test with Git's own `git bisect run`, in the terminal.
   - Settings › Tools › Terminal: built in (the new default), the system's own, or a command of your own (kept if you'd set one); and which shell.
+- **Edit a commit's message where it's shown** (#67): a commit's summary and description, in its details, are fields: type, then **Apply** (Ctrl+Enter). Before applying it says what that will do: already pushed (force-push afterwards), the commits after it that get new SHAs, and other branches with it (those stacked on it can move along). The checked-out commit is amended, message only; an older one is reworded by a rebase. Undo puts it back. Also on a commit's right-click menu (*Edit message*), in the command palette, and for agents.
 - **After a pull, the branch's new commit is in view** (#122): selected and scrolled to, so what came in is right there.
 - **An × clears the sidebar's filter** (#112), and so does Esc while typing in it.
 - **Open in editor from file lists and the palette** (#106): right-click a file in your changes, a commit's files or the conflicted files; or *Open this file in …* in the command palette, at the line you're looking at.

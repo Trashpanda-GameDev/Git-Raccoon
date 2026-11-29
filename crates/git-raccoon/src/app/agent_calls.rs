@@ -838,6 +838,41 @@ impl App {
                     Act::Commit { message, amend },
                 )
             }
+            "edit_message" => {
+                let id = need("commit")?;
+                plain("commit", &id)?;
+                let message = need("message")?;
+                if message.lines().next().unwrap_or_default().trim().is_empty() {
+                    return Err("The message needs a summary (its first line).".into());
+                }
+                let effects = git_raccoon_core::reword::effects(path, &id)
+                    .map_err(|why| format!("That commit's message can't be edited: {why}"))?;
+                let short = &id[..7.min(id.len())];
+                let mut more: Vec<String> = message.lines().map(|l| format!("  {l}")).collect();
+                if effects.after > 0 {
+                    more.push(format!(
+                        "It rewrites the {} commit{} after it too (new SHAs).",
+                        effects.after,
+                        if effects.after == 1 { "" } else { "s" }
+                    ));
+                }
+                if !effects.pushed.is_empty() {
+                    more.push(format!(
+                        "Already on {}: pushing afterwards needs a force push.",
+                        effects.pushed.join(", ")
+                    ));
+                }
+                (
+                    format!("edit the message of {short}"),
+                    more,
+                    !effects.pushed.is_empty(),
+                    Act::Op(Op::Reword {
+                        id,
+                        message,
+                        move_stacked: true,
+                    }),
+                )
+            }
             "create_branch" => {
                 let name = need("name")?;
                 if !git_raccoon_core::branch::is_valid_branch_name(&name) {

@@ -631,6 +631,14 @@ pub fn tools() -> Value {
             &change
         ),
         tool(
+            "edit_message",
+            "Edit a commit's message",
+            "Gives a commit on the checked-out branch a new message (first line: the summary): the checked-out commit is amended, message only; an older one is reworded by a rebase, so it and the commits after it get new SHAs, and local branches pointing at them move along. Asks the person first, saying if it's already pushed.",
+            json!({ "repository": repo, "commit": { "type": "string" }, "message": { "type": "string" } }),
+            &["commit", "message"],
+            &change
+        ),
+        tool(
             "create_branch",
             "Create a branch",
             "Creates a branch at a commit (default: what's checked out), and checks it out unless `checkout` is false. Asks the person first.",

@@ -438,7 +438,21 @@ Right-click a commit in the graph:
 | **Cherry-pick onto…** | Copies its changes onto your branch. |
 | **Revert this commit** | Adds a commit that undoes it. |
 | **Reset… to here** | Moves your branch back: *soft* keeps the changes staged, *mixed* keeps them in your files, *hard* discards them. |
+| **Edit message** | Puts the cursor in its message, to edit (below). |
 | **Interactive rebase from here** | Opens a planner: drag commits to reorder, and **Pick**, **Reword**, **Squash**, **Fixup** or **Drop** each one. |
+
+### Editing a commit's message
+
+A commit's summary and description, in its details, are where you edit them: click in either and type (or right-click the commit › **Edit message**, or *Edit this commit's message* in the command palette). They look like plain text until you point at them. Nothing changes until you **Apply** (Ctrl+Enter); **Discard** (Esc) puts the message back.
+
+Once it's changed, it says what applying will do: that the commit is already pushed (so pushing afterwards needs a force push, which Push offers, always with lease), that the commits after it get new SHAs too, and which other branches have it. Branches pointing at it or a commit after it can **move along** (on by default; Git 2.38 or later); branches that only share it further back keep the old message.
+
+- **The checked-out commit** is amended, message only: what you've staged stays staged.
+- **An older commit** on the checked-out branch is reworded by a rebase from it, your uncommitted changes put aside and back. The repository's first commit works too.
+- An edit you haven't applied is kept while you look at other commits (a dot marks it in the graph).
+- **Undo** puts the old message back.
+
+Some messages can't be edited here, and hovering one (🔒) says why: a merge comes after it on the branch, it's only on another branch (check that one out), no branch is checked out, or a merge, rebase or search is in progress. Several messages at once: the interactive rebase planner's **Reword**.
 
 ## Looking back: file history and blame
 

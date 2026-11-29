@@ -1033,6 +1033,10 @@ impl App {
             | Command::ManageProfiles
             | Command::GoTo { .. } => true,
             Command::FileHistory | Command::Blame => repo.diff_key().is_some(),
+            Command::EditMessage => repo
+                .selected
+                .as_ref()
+                .is_some_and(|s| repo.stash(&s.id).is_none()),
             Command::OpenInEditor => repo
                 .diff_key()
                 .is_some_and(|(_, file, _)| std::path::Path::new(repo.path()).join(file).is_file()),
@@ -1133,6 +1137,7 @@ impl App {
         ) {
             add(Command::OpenInEditor, format!("Open this file in {editor}"));
         }
+        add(Command::EditMessage, "Edit this commit's message".into());
         add(Command::Find, "Search commits".into());
         add(Command::Refresh, "Refresh".into());
         add(Command::ToggleSidebar, "Show or hide the sidebar".into());
@@ -1292,6 +1297,10 @@ impl App {
                         repo.search.focus = true;
                     }
                     Command::Undo => repo.undo(ctx),
+                    Command::EditMessage => {
+                        repo.active_file = None;
+                        repo.focus_message = true;
+                    }
                     Command::OpenInEditor => {
                         if let Some(key) = repo.diff_key() {
                             let line = repo.line_looked_at(&key);
@@ -1884,6 +1893,10 @@ impl App {
             return;
         }
         let escape = ctx.input(|i| i.key_pressed(egui::Key::Escape));
+        // Esc in a commit's message puts the message back, nothing more.
+        if escape && details::message_had_focus(ctx) {
+            return;
+        }
         // Esc with a menu open only closes the menu.
         if escape && self.menu_was_open {
             return;
@@ -2551,7 +2564,19 @@ impl App {
                 .size_range(side_range(ui, 220.0))
                 .frame(pane)
                 .show(ui, |ui| {
-                    let stash = repo.stash(&id).map(|_| repo.is_staging());
+                    let busy = repo.op_running();
+                    let effects = repo.message_effects(&id).cloned();
+                    let shown = if repo.stash(&id).is_some() {
+                        details::Viewing::Stash { busy }
+                    } else {
+                        details::Viewing::Commit(details::MessageEdit {
+                            drafts: &mut repo.message_drafts,
+                            effects: effects.as_ref(),
+                            move_stacked: &mut repo.move_stacked,
+                            busy,
+                            focus: &mut repo.focus_message,
+                        })
+                    };
                     details::show(
                         ui,
                         &id,
@@ -2562,7 +2587,7 @@ impl App {
                             tree: self.settings.file_tree,
                         },
                         now,
-                        stash,
+                        shown,
                     )
                 })
                 .inner;
@@ -2576,6 +2601,7 @@ impl App {
                 Some(details::Action::StashApply) => repo.run(&ctx, Op::StashApply(id.clone())),
                 Some(details::Action::StashPop) => repo.run(&ctx, Op::StashPop(id.clone())),
                 Some(details::Action::StashDrop) => repo.confirm_drop(id.clone()),
+                Some(details::Action::ApplyMessage) => repo.apply_message(&ctx, &id),
                 None => {}
             }
         } else if repo.working_selected {
@@ -3263,6 +3289,10 @@ impl App {
                         repo.bisect.open_start(&ctx, &path, &id, label, dirty);
                     }
                     Some(history::Click::Reset { id, label }) => repo.ask_reset(id, label),
+                    Some(history::Click::EditMessage(id)) => {
+                        repo.select(&id);
+                        repo.focus_message = true;
+                    }
                     Some(history::Click::InteractiveRebase { id, label }) => {
                         repo.plan_rebase(id, label);
                     }

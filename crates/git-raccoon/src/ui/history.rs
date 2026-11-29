@@ -554,6 +554,8 @@ pub enum Click {
         id: String,
         label: String,
     },
+    /// Edit its message (in its details).
+    EditMessage(String),
     /// A branch label double-clicked: check it out.
     Checkout(String),
     /// A remote branch label double-clicked ("origin/main").
@@ -721,6 +723,8 @@ fn show_marked(
     marks: &crate::bisect_view::Marks,
 ) -> Option<Click> {
     let total = repo.history.total();
+    // Commits whose message is being edited (not applied yet): a dot.
+    let edited: std::collections::HashSet<String> = repo.message_drafts.keys().cloned().collect();
     let width = ui.available_width();
     let mut cols = Columns::new(width, repo.history.width(), order, widths);
     // A graph wider than its column scrolls sideways.
@@ -1109,13 +1113,21 @@ fn show_marked(
             } else {
                 std::borrow::Cow::Borrowed(c.summary.as_str())
             };
-            widgets::text_in(
+            let message_cell = cell(cols.x(Column::Message, full), cols.message(full));
+            let drawn = widgets::text_in(
                 painter,
-                cell(cols.x(Column::Message, full), cols.message(full)),
+                message_cell,
                 &summary,
                 theme::body(theme::FONT_SIZE),
                 text,
             );
+            if edited.contains(&c.id) {
+                let at = egui::pos2(
+                    (drawn.right() + 8.0).min(message_cell.right() - 4.0),
+                    drawn.center().y,
+                );
+                painter.circle_filled(at, 3.0, theme::modified());
+            }
             if cols.author > 0.0 {
                 widgets::text_in(
                     painter,
@@ -1615,6 +1627,12 @@ fn commit_menu(
             true,
         ),
         (
+            icon::PENCIL_SIMPLE,
+            "Edit message".to_string(),
+            7,
+            on_branch,
+        ),
+        (
             icon::ARROW_BEND_DOWN_RIGHT,
             format!("Cherry-pick onto {target}"),
             3,
@@ -1640,7 +1658,7 @@ fn commit_menu(
         ),
     ];
     for (glyph, text, which, enabled) in items {
-        if which == 3 {
+        if which == 7 {
             ui.separator();
         }
         if ui
@@ -1655,6 +1673,7 @@ fn commit_menu(
                 3 => Click::CherryPick { id },
                 4 => Click::Revert { id },
                 5 => Click::Reset { id, label },
+                7 => Click::EditMessage(id),
                 _ => Click::InteractiveRebase { id, label },
             });
             ui.close();

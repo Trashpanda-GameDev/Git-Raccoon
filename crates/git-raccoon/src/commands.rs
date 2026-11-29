@@ -50,6 +50,8 @@ pub enum Command {
     Blame,
     /// The open file, in the chosen editor, at the line looked at.
     OpenInEditor,
+    /// The selected commit's message, ready to edit.
+    EditMessage,
     /// Find which commit broke something (the selected one, or HEAD, broken).
     FindBreak,
     /// Use this profile (by its place in the list).
@@ -183,6 +185,7 @@ pub const SHORTCUTS: &[(Command, Option<KeyboardShortcut>)] = &[
     (Command::FileHistory, None),
     (Command::Blame, None),
     (Command::OpenInEditor, None),
+    (Command::EditMessage, None),
     (Command::Continue, None),
     (Command::Abort, None),
 ];

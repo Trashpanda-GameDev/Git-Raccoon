@@ -187,25 +187,25 @@ A terminal inside Git Raccoon, under the graph, in the repository's folder: for 
 - Later: splitting the panel side by side; letting connected agents read a terminal's output (asking first).
 - [ ] Tried on Windows (PowerShell and Git Bash), macOS (zsh) and Linux (bash), with a full-screen program and a long build.
 
-## Designed (ready to build)
-
-### Editing a commit's message
+## Editing a commit's message (0.5.34)
 
 Mockups: [docs/design/edit-message](docs/design/edit-message). Asked for in [#67](https://github.com/Trashpanda-GameDev/Git-Raccoon/issues/67). Build work: the [Editing commit messages milestone](https://github.com/Trashpanda-GameDev/Git-Raccoon/milestone/8).
 
 Today the last commit's message can be changed with *Amend last commit*, and older ones with the interactive rebase planner's *Reword*, but only from the commit *below* the one to change. Instead, a commit's message in its details is where you edit it.
 
-- [ ] **A. Always editable:** a commit's summary and description in the details pane are fields at all times. They look like the text they are; pointing at them shows a faint frame ("Click to edit the message"). Selecting and copying works as before. Keys only go to them once clicked, so the graph's own keys are unaffected.
-- [ ] **B. Changed, then applied:** once the text differs from the commit's, **Apply** (Ctrl+Enter) and **Discard** (Esc) appear under it, with what applying will do, and the commit is marked "Edited, not applied" (with a dot on its row in the graph). Nothing changes until Apply; putting the text back as it was hides them again. An empty summary can't be applied.
+- [x] **A. Always editable:** a commit's summary and description in the details pane are fields at all times. They look like the text they are; pointing at them shows a faint frame ("Click to edit the message"). Selecting and copying works as before. Keys only go to them once clicked, so the graph's own keys are unaffected.
+- [x] **B. Changed, then applied:** once the text differs from the commit's, **Apply** (Ctrl+Enter) and **Discard** (Esc) appear under it, with what applying will do, and the commit is marked "Edited, not applied" (with a dot on its row in the graph). Nothing changes until Apply; putting the text back as it was hides them again. An empty summary can't be applied.
   - Looking at another commit keeps the edit, marked, until it's applied or discarded (not lost, not asked about).
   - The right-click menu's *Edit message* and the palette's *Edit this commit's message* put the cursor in the summary.
-- [ ] **How it's applied:** the checked-out commit is amended, message only (what's staged stays staged, not folded in); an older one on the checked-out branch is reworded by a one-step rebase (uncommitted changes put aside and back), the first commit of the repository too (`--root`). The commit stays selected under its new SHA.
-- [ ] **Said before applying:** already pushed ("Already on origin/main: afterwards you'll need to force-push"); the commits after it that get new SHAs ("Rewrites the 2 commits after it too"); and other branches with the commit ("feature/cache also has it and keeps the old message"), with **Move it too**, on by default, for local branches stacked on the edited one (Git's `--update-refs`, Git 2.38 and later; with an older Git, said and left).
-- [ ] **C. When it can't be edited, it's read-only, saying why** on hover (🔒): a merge comes after it on the branch; it's only on another branch ("Check out feature/cache to edit its messages"); no branch is checked out; a merge, rebase or other operation is in progress. Working changes and stashes aren't commits to edit.
-- [ ] **D. Afterwards:** **Undo** puts it back ("Undo edit message"). Pushing a message that was already pushed gets Push's usual offer to force-push, always with lease.
-- [ ] **Several at once** stay in the interactive rebase planner.
-- [ ] **For agents:** an *edit a commit's message* tool, asking first, as other changes do.
+- [x] **How it's applied:** the checked-out commit is amended, message only (what's staged stays staged, not folded in); an older one on the checked-out branch is reworded by a one-step rebase (uncommitted changes put aside and back), the first commit of the repository too (`--root`). The commit stays selected under its new SHA.
+- [x] **Said before applying:** already pushed ("Already on origin/main: afterwards you'll need to force-push"); the commits after it that get new SHAs ("Rewrites the 2 commits after it too"); and other branches with the commit ("feature/cache also has it and keeps the old message"), with **Move it too**, on by default, for local branches stacked on the edited one (Git's `--update-refs`, Git 2.38 and later; with an older Git, said and left).
+- [x] **C. When it can't be edited, it's read-only, saying why** on hover (🔒): a merge comes after it on the branch; it's only on another branch ("Check out feature/cache to edit its messages"); no branch is checked out; a merge, rebase or other operation is in progress. Working changes and stashes aren't commits to edit.
+- [x] **D. Afterwards:** **Undo** puts it back ("Undo edit message"). Pushing a message that was already pushed gets Push's usual offer to force-push, always with lease.
+- [x] **Several at once** stay in the interactive rebase planner.
+- [x] **For agents:** an *edit a commit's message* tool, asking first, as other changes do.
 - Later: editing a commit on a branch that isn't checked out (in a temporary worktree); keeping merges after it (`--rebase-merges`); editing the author.
+
+## Designed (ready to build)
 
 ### Merge requests without leaving the app
 

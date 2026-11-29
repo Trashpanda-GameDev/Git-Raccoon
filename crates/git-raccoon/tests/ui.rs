@@ -2604,11 +2604,7 @@ fn the_side_panels_are_as_wide_as_you_drag_them() {
     // The details pane, past its old 640 limit.
     h.get_by_label("Add icon").click();
     settle(&mut h);
-    let details_left = |h: &Harness<'_, App>| {
-        h.get_all_by_label("Add icon")
-            .map(|n| n.rect().left())
-            .fold(f32::MIN, f32::max)
-    };
+    let details_left = |h: &Harness<'_, App>| h.get_by_label("Commit summary").rect().left();
     let left = details_left(&h);
     let edge = egui::pos2(left - 10.0, 700.0);
     drag(&mut h, edge, edge - egui::vec2(400.0, 0.0));
@@ -9917,4 +9913,131 @@ fn an_agent_finds_the_commit_that_broke_it() {
         settle(&mut h);
     }
     panic!("never found");
+}
+
+#[test]
+fn edits_a_commits_message_where_it_is_shown() {
+    let sample = Sample::build();
+    let mut h = harness(Settings::default());
+    open(&mut h, sample.path());
+    let message = |what: &str| {
+        let out = std::process::Command::new("git")
+            .args(["log", "-1", "--format=%B", what])
+            .current_dir(sample.path())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    let editable = |app: &App| {
+        let repo = app.repo()?;
+        let id = &repo.selected.as_ref()?.id;
+        repo.message_effects(id).cloned()
+    };
+
+    // An older commit on main: the summary is a field, ready to type in.
+    h.get_by_label("Add icon").click();
+    wait_for(&mut h, "what editing it would do", |app| {
+        editable(app).is_some()
+    });
+    settle(&mut h);
+    assert!(editable(h.state()).unwrap().is_ok());
+    assert!(
+        h.query_by_label("Apply the new message").is_none(),
+        "only once changed"
+    );
+    h.get_by_label("Commit summary").click();
+    h.run_ok();
+    press(&mut h, egui::Modifiers::COMMAND, Key::A);
+    h.event(egui::Event::Text("Add the app's icon".into()));
+    h.run_ok();
+    // Changed: Apply, and what it will do.
+    h.get_by_label("Apply the new message");
+    h.get_by_label_contains("Rewrites the commit after it too");
+    h.get_by_label_contains("fix/ui/toolbar-glitch also has this commit");
+    screenshot(&mut h, "124-edit-message");
+
+    // Looking elsewhere keeps the edit; Esc in it puts it back.
+    h.get_by_label("Redraw icon and rename loader").click();
+    settle(&mut h);
+    assert_eq!(h.state().repo().unwrap().message_drafts.len(), 1);
+    h.get_by_label("Commit summary").click();
+    h.run_ok();
+    h.event(egui::Event::Text("!".into()));
+    h.run_ok();
+    assert_eq!(h.state().repo().unwrap().message_drafts.len(), 2);
+    press(&mut h, egui::Modifiers::NONE, Key::Escape);
+    assert_eq!(h.state().repo().unwrap().message_drafts.len(), 1);
+    assert!(
+        h.state().repo().unwrap().selected.is_some(),
+        "Esc only put it back"
+    );
+
+    // Back to it, and Apply (Ctrl+Enter).
+    h.get_by_label("Add icon").click();
+    settle(&mut h);
+    h.get_by_label("Commit summary").click();
+    h.run_ok();
+    press(&mut h, egui::Modifiers::COMMAND, Key::Enter);
+    wait_for(&mut h, "the new message", |app| {
+        !app.is_busy() && app.repo().unwrap().message_drafts.is_empty()
+    });
+    settle(&mut h);
+    assert_eq!(message("main~1"), "Add the app's icon");
+    assert_eq!(message("main"), "Redraw icon and rename loader");
+    assert_eq!(
+        selected_summary_of(h.state()).as_deref(),
+        Some("Add the app's icon"),
+        "still selected, under its new SHA"
+    );
+    assert_eq!(h.state().error(), None);
+
+    // Undo puts it back.
+    let undo = h
+        .state()
+        .repo()
+        .unwrap()
+        .undo
+        .as_ref()
+        .unwrap()
+        .label
+        .clone();
+    assert_eq!(undo, "Undo edit message");
+    let ctx = h.ctx.clone();
+    h.state_mut().repo_mut().unwrap().undo(&ctx);
+    wait_for(&mut h, "the old message", |app| !app.is_busy());
+    settle(&mut h);
+    assert_eq!(message("main~1"), "Add icon");
+
+    // Right-click › Edit message: the cursor in its summary.
+    menu_item(&mut h, "Redraw icon and rename loader", "Edit message");
+    settle(&mut h);
+    let id = egui::Id::new("commit-message-summary");
+    assert!(
+        h.ctx.memory(|m| m.has_focus(id)),
+        "the summary has the cursor"
+    );
+    assert_eq!(
+        selected_summary_of(h.state()).as_deref(),
+        Some("Redraw icon and rename loader")
+    );
+    press(&mut h, egui::Modifiers::NONE, Key::Escape);
+
+    // Can't: only on another branch, or a merge comes after it.
+    h.get_by_label("Fix toolbar glitch").click();
+    wait_for(&mut h, "why not", |app| editable(app).is_some());
+    let why = editable(h.state()).unwrap().unwrap_err();
+    assert_eq!(why, "Check out fix/ui/toolbar-glitch to edit its messages.");
+    h.get_by_label("Commit summary").click();
+    h.run_ok();
+    h.event(egui::Event::Text("nope".into()));
+    h.run_ok();
+    assert!(
+        h.state().repo().unwrap().message_drafts.is_empty(),
+        "read-only"
+    );
+    h.get_by_label("Colour lanes").click();
+    wait_for(&mut h, "why not", |app| editable(app).is_some());
+    let why = editable(h.state()).unwrap().unwrap_err();
+    assert!(why.starts_with("A merge comes after it on main"), "{why}");
+    screenshot(&mut h, "126-cant-edit");
 }
