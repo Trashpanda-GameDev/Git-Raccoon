@@ -7,6 +7,7 @@ release page). Newest first; a version's heading is just its number.
 
 - **No crash when the graphics card goes away** (#108): when Windows resets the graphics driver, the computer wakes from sleep, or a laptop switches graphics cards, the app couldn't draw any more and crashed ("Failed to create staging buffer…"). Now it saves and starts itself again, with your tabs as they were, and says why. It also draws with the integrated graphics card when there's a choice (a Git client needs no more, and it saves battery), which should make this rarer.
 - **GitLab sign-ins renewed once, not twice** (#109): when the requests and the issues were both turned down at once, each renewed the sign-in, and the second could spend the refresh token GitLab had just retired, leaving "sign in again". Now the second uses the token the first got.
+- **After a pull, the new commit is selected every time** (#122): it could be missed when the history reloaded while the pull ran.
 
 ## 0.5.34
 
