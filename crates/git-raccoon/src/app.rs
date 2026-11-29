@@ -191,6 +191,12 @@ impl App {
         cc.egui_ctx.add_bytes_loader(images.clone());
         let mut app = Self::with_settings(&cc.egui_ctx, settings);
         app.forge_images = Some(images);
+        crate::gpu::watch(cc);
+        if crate::gpu::restarted() {
+            app.error = Some(
+                "The graphics card stopped answering (its driver was reset, or the computer woke from sleep), so Git Raccoon started again, with your tabs as they were.".into(),
+            );
+        }
         if let Ok(exe) = std::env::current_exe() {
             app.answer_git_questions(&cc.egui_ctx, &exe);
         }
@@ -3410,6 +3416,17 @@ impl eframe::App for App {
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+        // The graphics card went away: nothing can be drawn again here, so
+        // save, and start again.
+        if crate::gpu::lost() {
+            if let Some(storage) = frame.storage_mut() {
+                eframe::App::save(self, storage);
+                storage.flush();
+            }
+            if crate::gpu::start_again() {
+                std::process::exit(0);
+            }
+        }
         self.draw(ui, frame);
         // Shortcuts (next frame) run before menus are drawn again.
         self.menu_was_open = ui.ctx().any_popup_open();

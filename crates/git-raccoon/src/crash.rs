@@ -19,18 +19,26 @@ pub fn install() {
     let Some(dir) = folder() else { return };
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
+        // The graphics card went away (not a bug here): start again.
+        let what = message(info);
+        if (crate::gpu::lost() || crate::gpu::is_loss(&what)) && crate::gpu::start_again() {
+            std::process::exit(0);
+        }
         let _ = write_report(&dir, &report(info));
         previous(info);
     }));
 }
 
-fn report(info: &std::panic::PanicHookInfo<'_>) -> String {
-    let message = info
-        .payload()
+fn message(info: &std::panic::PanicHookInfo<'_>) -> String {
+    info.payload()
         .downcast_ref::<&str>()
         .map(|s| (*s).to_string())
         .or_else(|| info.payload().downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "(no message)".into());
+        .unwrap_or_else(|| "(no message)".into())
+}
+
+fn report(info: &std::panic::PanicHookInfo<'_>) -> String {
+    let message = message(info);
     let place = info
         .location()
         .map_or_else(String::new, |l| format!("{}:{}", l.file(), l.line()));

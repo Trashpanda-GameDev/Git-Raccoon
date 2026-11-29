@@ -11,6 +11,7 @@ pub mod feedback;
 pub mod forge;
 pub mod forge_view;
 pub mod format;
+pub mod gpu;
 mod highlight;
 mod images;
 pub mod network;

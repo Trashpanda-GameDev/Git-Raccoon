@@ -3,6 +3,10 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 0.5.35
+
+- **No crash when the graphics card goes away** (#108): when Windows resets the graphics driver, the computer wakes from sleep, or a laptop switches graphics cards, the app couldn't draw any more and crashed ("Failed to create staging buffer…"). Now it saves and starts itself again, with your tabs as they were, and says why. It also draws with the integrated graphics card when there's a choice (a Git client needs no more, and it saves battery), which should make this rarer.
+
 ## 0.5.34
 
 - **Pushing tags** (#111): *Push to origin* on a tag's menu (in the sidebar or on the graph) pushes just that tag; Push's menu (▾) has *Push all tags*; and *Push tags with branches*, there or in Settings › Git, sends your tags with every push. A tag's *Delete…* still deletes it here, on the remote, or both.

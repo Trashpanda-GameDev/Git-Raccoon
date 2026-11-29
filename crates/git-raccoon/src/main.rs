@@ -26,6 +26,9 @@ fn main() -> eframe::Result {
     velopack::VelopackApp::build().run();
     // Git, not libgit2, decides which folders are safe to open.
     git_raccoon_core::trust::defer_to_git();
+    // Started again after the graphics card went away: the old process
+    // finishes leaving first.
+    git_raccoon::gpu::settle();
     // Bugs leave a report beside the settings, offered next time.
     git_raccoon::crash::install();
     let mut viewport = egui::ViewportBuilder::default()
@@ -39,6 +42,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport,
         renderer: eframe::Renderer::Wgpu,
+        wgpu_options: git_raccoon::gpu::options(),
         ..Default::default()
     };
     // `git-raccoon <path>` opens that repository.
