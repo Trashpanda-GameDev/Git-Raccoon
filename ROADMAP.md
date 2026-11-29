@@ -164,7 +164,8 @@ Built on Git's own ways of doing this, so what's set up here works from a termin
   - [x] In file lists (the working changes, a commit's files) and the command palette.
 - [x] **Agents:** the merge driver's results in `get_conflicts`.
 - Later: a different merge tool per repository; a team's recommended tools in the repository.
-- [ ] Tried on Windows, macOS and Linux with a real Unity project and at least one other tool.
+- [x] Tried with real tools on Windows, macOS and Linux: CI installs KDiff3 on each (and WinMerge, Meld), checks they're found where each system puts them, and merges through KDiff3's preset.
+- [ ] Tried with a real Unity project (UnityYAMLMerge from Unity Hub), on a person's machine.
 
 ## An integrated terminal (0.5.34)
 
