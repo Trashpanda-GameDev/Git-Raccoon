@@ -3,7 +3,9 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
-## 0.5.36
+## 1.0.0
+
+Git Raccoon 1.0: everything on the roadmap to a first full release is in, from the graph, staging and syncing to pull/merge requests, conflicts, SSH, profiles, finding the commit that broke something, merge tools, a built-in terminal and editing commit messages. New in this one:
 
 - **Show only some branches** (a solo view): right-click a branch › *Show only this branch*, here and on its remote together. Add others beside it, or the default branch with **+ main**; a bar says what's shown ("9 of 3,100 commits") with *Show everything*. **Current branch only** (◎ beside the branch name in the toolbar) follows whatever is checked out. **Hide this branch** does the opposite. Going to a commit that isn't shown shows everything for the moment. Remembered for each repository.
 - **Right-click a folder of branches** (`feature/` in `feature/a`, `feature/b`) for what can be done to them all, as when they're all picked: *Delete 3 branches…*, or on the remote.

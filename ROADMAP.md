@@ -74,7 +74,7 @@ The operations people open a GUI for.
 - [x] Submodules, worktrees and Git LFS awareness
 - [x] Performance target: the graph stays smooth on a repo with 1M+ commits (opens in ~3 s, frames under 10 ms)
 
-## v1.0: Ship
+## v1.0: Ship (1.0.0)
 
 - [x] CI on GitHub Actions: build and test on Linux, macOS and Windows
 - [x] Installers and in-app updates with Velopack: Windows
@@ -206,7 +206,7 @@ Today the last commit's message can be changed with *Amend last commit*, and old
 - [x] **For agents:** an *edit a commit's message* tool, asking first, as other changes do.
 - Later: editing a commit on a branch that isn't checked out (in a temporary worktree); keeping merges after it (`--rebase-merges`); editing the author.
 
-## Solo view (0.5.36)
+## Solo view (1.0.0)
 
 Clickable mockup: [Solo view](https://claude.ai/artifact/GJPYHxfpTYkC8c4GHWUskN); pictures in [docs/design/solo-view](docs/design/solo-view). Build work: the [Solo view milestone](https://github.com/Trashpanda-GameDev/Git-Raccoon/milestone/9).
 
