@@ -80,6 +80,21 @@ struct Badge {
     colour: egui::Color32,
 }
 
+/// How a row stands out: not at all, picked (with others, to act on
+/// together), or showing its commit.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Active {
+    No,
+    Picked,
+    Shown,
+}
+
+impl From<bool> for Active {
+    fn from(shown: bool) -> Self {
+        if shown { Active::Shown } else { Active::No }
+    }
+}
+
 /// One row. Returns its response.
 #[expect(
     clippy::too_many_arguments,
@@ -91,7 +106,7 @@ fn row(
     glyph: &str,
     text: &str,
     badges: &[Badge],
-    active: bool,
+    active: impl Into<Active>,
     current: bool,
     tooltip: &str,
     // The checked-out branch: drawn as a filled label, as on the graph,
@@ -104,16 +119,21 @@ fn row(
     );
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     let painter = ui.painter();
-    if active {
+    let active = active.into();
+    if active != Active::No {
         // Clear even on the checked-out branch, whose label is filled with
-        // the accent: a bar and a fine outline, in the text's colour.
+        // the accent: a bar in the text's colour; and, on the one showing
+        // its commit, a fine outline (picked rows next to each other read
+        // as one block).
         painter.rect_filled(rect, 0, theme::bg_selected());
-        painter.rect_stroke(
-            rect.shrink(0.5),
-            0,
-            Stroke::new(1.0, theme::text().gamma_multiply(0.35)),
-            egui::StrokeKind::Inside,
-        );
+        if active == Active::Shown {
+            painter.rect_stroke(
+                rect.shrink(0.5),
+                0,
+                Stroke::new(1.0, theme::text().gamma_multiply(0.35)),
+                egui::StrokeKind::Inside,
+            );
+        }
         painter.rect_filled(
             Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())),
             0,
@@ -1877,8 +1897,13 @@ pub fn show(
                         };
 
                         badges.extend(c.solo.badge(&b.name));
-                        let active = c.selected == Some(b.target.as_str())
-                            || c.is_picked(&Picked::Local(b.name.clone()));
+                        let active = if c.selected == Some(b.target.as_str()) {
+                            Active::Shown
+                        } else if c.is_picked(&Picked::Local(b.name.clone())) {
+                            Active::Picked
+                        } else {
+                            Active::No
+                        };
                         let faint = c.solo.faint(&b.name);
                         let response = ui
                             .scope(|ui| {
@@ -2068,8 +2093,13 @@ pub fn show(
                                 &mut |ui, c, b: &RemoteBranch, name, depth| {
                                     let badges: Vec<Badge> =
                                         c.solo.badge(&b.full_name).into_iter().collect();
-                                    let active = c.selected == Some(b.target.as_str())
-                                        || c.is_picked(&Picked::Remote(b.full_name.clone()));
+                                    let active = if c.selected == Some(b.target.as_str()) {
+                                        Active::Shown
+                                    } else if c.is_picked(&Picked::Remote(b.full_name.clone())) {
+                                        Active::Picked
+                                    } else {
+                                        Active::No
+                                    };
                                     let faint = c.solo.faint(&b.full_name);
                                     let response = ui
                                         .scope(|ui| {

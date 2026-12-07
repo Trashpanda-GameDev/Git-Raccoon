@@ -7,7 +7,7 @@ release page). Newest first; a version's heading is just its number.
 
 - **Show only some branches** (a solo view): right-click a branch › *Show only this branch*, here and on its remote together. Add others beside it, or the default branch with **+ main**; a bar says what's shown ("9 of 3,100 commits") with *Show everything*. **Current branch only** (◎ beside the branch name in the toolbar) follows whatever is checked out. **Hide this branch** does the opposite. Going to a commit that isn't shown shows everything for the moment. Remembered for each repository.
 - **Right-click a folder of branches** (`feature/` in `feature/a`, `feature/b`) for what can be done to them all, as when they're all picked: *Delete 3 branches…*, or on the remote.
-- **The selected row is clearer**, in the sidebar and the graph: a fine outline (and a bar in the sidebar), so selecting the checked-out branch, already drawn in the accent colour, visibly changes it.
+- **The selected row is clearer**, in the sidebar and the graph: a fine outline (and a bar in the sidebar), so selecting the checked-out branch, already drawn in the accent colour, visibly changes it. Branches picked together (Ctrl+click, Shift+click) are shaded as one block, with the outline only on the one whose commit is shown.
 
 ## 0.5.35
 
