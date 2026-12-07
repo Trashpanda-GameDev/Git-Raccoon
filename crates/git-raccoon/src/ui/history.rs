@@ -904,6 +904,14 @@ fn show_marked(
             }
             if is_selected {
                 ui.painter().rect_filled(rect, 0, theme::bg_selected());
+                // A fine outline: the selection stays clear on the
+                // checked-out commit, whose lane and label are the accent.
+                ui.painter().rect_stroke(
+                    rect.shrink(0.5),
+                    0,
+                    Stroke::new(1.0, theme::text().gamma_multiply(0.35)),
+                    egui::StrokeKind::Inside,
+                );
                 let lane = commit.map_or(0, |c| c.column);
                 ui.painter().rect_filled(
                     Rect::from_min_size(rect.min, egui::vec2(3.0, ROW_HEIGHT)),

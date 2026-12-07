@@ -103,6 +103,7 @@ Moving around:
 - **Click a heading** to collapse its section (it stays collapsed for that repository, after a restart too); **drag the line** between sections to resize them.
 - **Drag a branch** onto another to merge it; near the top or bottom of a section, the list scrolls to reach the rest.
 - **Right-click a heading** to hide sections you don't use (also in Settings › Appearance › Sidebar).
+- **Right-click a folder** of branches (`feature/` in `feature/a`, `feature/b`) for what can be done to all the branches in it, as when they're all picked (Ctrl+click or Shift+click): delete them, here or on the remote.
 - **Right-click a local branch › Pin to top** to keep it at the top of *Local* (pinned branches are listed by name, with a pin); *Unpin* puts it back.
 
 ### Showing only some branches

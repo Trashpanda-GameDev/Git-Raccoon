@@ -10185,3 +10185,26 @@ fn shows_only_some_branches() {
         Some(vec!["feature/graph".to_string()])
     );
 }
+
+#[test]
+fn a_folders_menu_acts_on_every_branch_in_it() {
+    let sample = Sample::build();
+    git(&sample, &["branch", "fix/ui/second"]);
+    git(&sample, &["branch", "fix/typo"]);
+    let mut h = harness(Settings::default());
+    open(&mut h, sample.path());
+    // The folder: every branch in it and in the folders inside.
+    h.get_all_by_label("fix").next().unwrap().click_secondary();
+    h.run_ok();
+    h.get_by_label("3 branches in fix/");
+    screenshot(&mut h, "folder-menu");
+    h.get_by_label("Delete 3 branches…").click();
+    h.run_ok();
+    assert!(h.state().repo().unwrap().dialog.is_some(), "asked first");
+    // One inside: the same, for that folder.
+    press(&mut h, egui::Modifiers::NONE, Key::Escape);
+    h.get_all_by_label("ui").next().unwrap().click_secondary();
+    h.run_ok();
+    h.get_by_label("2 branches in ui/");
+    h.get_by_label("Delete 2 branches…");
+}

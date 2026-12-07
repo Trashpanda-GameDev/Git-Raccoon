@@ -105,7 +105,20 @@ fn row(
     response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Button, true, text));
     let painter = ui.painter();
     if active {
+        // Clear even on the checked-out branch, whose label is filled with
+        // the accent: a bar and a fine outline, in the text's colour.
         painter.rect_filled(rect, 0, theme::bg_selected());
+        painter.rect_stroke(
+            rect.shrink(0.5),
+            0,
+            Stroke::new(1.0, theme::text().gamma_multiply(0.35)),
+            egui::StrokeKind::Inside,
+        );
+        painter.rect_filled(
+            Rect::from_min_size(rect.min, egui::vec2(3.0, rect.height())),
+            0,
+            theme::text().gamma_multiply(0.8),
+        );
     } else if response.hovered() {
         painter.rect_filled(rect, 0, theme::bg_hover());
     }
@@ -645,16 +658,26 @@ impl Ctx<'_> {
         if self.picked.len() < 2 || !self.is_picked(branch) {
             return false;
         }
-        let local: Vec<String> = self
-            .picked
+        let picked = self.picked.clone();
+        self.many_menu(ui, &picked, head);
+        if ui.button("Unpick all").clicked() {
+            self.picked.clear();
+            ui.close();
+        }
+        true
+    }
+
+    /// What can be done to several branches at once: those picked, or
+    /// all those in a folder.
+    fn many_menu(&mut self, ui: &mut egui::Ui, branches: &[Picked], head: Option<&str>) {
+        let local: Vec<String> = branches
             .iter()
             .filter_map(|p| match p {
                 Picked::Local(n) if Some(n.as_str()) != head => Some(n.clone()),
                 _ => None,
             })
             .collect();
-        let remote: Vec<String> = self
-            .picked
+        let remote: Vec<String> = branches
             .iter()
             .filter_map(|p| match p {
                 Picked::Remote(n) => Some(n.clone()),
@@ -691,11 +714,6 @@ impl Ctx<'_> {
                 ui.close();
             }
         }
-        if ui.button("Unpick all").clicked() {
-            self.picked.clear();
-            ui.close();
-        }
-        true
     }
 
     fn is_open(&self, key: &str) -> bool {
@@ -924,12 +942,28 @@ fn forge_sections(
     }
 }
 
+/// Every branch in a folder of the tree (and the folders in it).
+fn branches_in<T>(nodes: &[Node<'_, T>], pick: &dyn Fn(&T) -> Picked, out: &mut Vec<Picked>) {
+    for node in nodes {
+        match node {
+            Node::Leaf { item, .. } => out.push(pick(item)),
+            Node::Folder { children, .. } => branches_in(children, pick, out),
+        }
+    }
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "the tree's own, and what a folder's menu needs"
+)]
 fn tree<T>(
     ui: &mut egui::Ui,
     c: &mut Ctx<'_>,
     nodes: &[Node<'_, T>],
     prefix: &str,
     depth: usize,
+    head: Option<&str>,
+    pick: &dyn Fn(&T) -> Picked,
     leaf: &mut dyn FnMut(&mut egui::Ui, &mut Ctx<'_>, &T, &str, usize),
 ) {
     for node in nodes {
@@ -942,11 +976,31 @@ fn tree<T>(
             } => {
                 let key = format!("{prefix}/{path}");
                 let open = c.is_open(&key);
-                if folder_row(ui, depth, icon::FOLDER_SIMPLE, name, open, "").clicked() {
+                let row = folder_row(ui, depth, icon::FOLDER_SIMPLE, name, open, "");
+                if row.clicked() {
                     c.toggle(&key);
                 }
+                // Right-click: what can be done to them all, as when they're
+                // all picked.
+                row.context_menu(|ui| {
+                    let mut all = Vec::new();
+                    branches_in(children, pick, &mut all);
+                    ui.label(
+                        RichText::new(format!(
+                            "{} in {name}/",
+                            if all.len() == 1 {
+                                "1 branch".to_string()
+                            } else {
+                                format!("{} branches", all.len())
+                            }
+                        ))
+                        .size(12.0)
+                        .color(theme::muted()),
+                    );
+                    c.many_menu(ui, &all, head);
+                });
                 if open {
-                    tree(ui, c, children, prefix, depth + 1, leaf);
+                    tree(ui, c, children, prefix, depth + 1, head, pick, leaf);
                 }
             }
         }
@@ -1902,7 +1956,16 @@ pub fn show(
                         local.iter().copied().filter(|b| !pinned.contains(&b.name)),
                         |b: &LocalBranch| b.name.as_str(),
                     );
-                    tree(ui, c, &nodes, "local", 0, &mut leaf);
+                    tree(
+                        ui,
+                        c,
+                        &nodes,
+                        "local",
+                        0,
+                        head,
+                        &|b: &LocalBranch| Picked::Local(b.name.clone()),
+                        &mut leaf,
+                    );
                 });
             }
 
@@ -2000,6 +2063,8 @@ pub fn show(
                                 &nodes,
                                 &key,
                                 1,
+                                head,
+                                &|b: &RemoteBranch| Picked::Remote(b.full_name.clone()),
                                 &mut |ui, c, b: &RemoteBranch, name, depth| {
                                     let badges: Vec<Badge> =
                                         c.solo.badge(&b.full_name).into_iter().collect();
