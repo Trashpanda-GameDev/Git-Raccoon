@@ -10047,3 +10047,141 @@ fn edits_a_commits_message_where_it_is_shown() {
     assert!(why.starts_with("A merge comes after it on main"), "{why}");
     screenshot(&mut h, "126-cant-edit");
 }
+
+#[test]
+fn shows_only_some_branches() {
+    use git_raccoon::repo_view::SoloAct;
+    let sample = Sample::build();
+    let mut h = harness(Settings::default());
+    open(&mut h, sample.path());
+    let all = h.state().repo().unwrap().history.total();
+    let summaries = |app: &App| -> Vec<String> {
+        let repo = app.repo().unwrap();
+        (0..repo.history.total())
+            .filter_map(|i| {
+                let id = repo.history.ids()[i].to_string();
+                git_raccoon_core::details::commit_details(repo.path(), &id)
+                    .ok()
+                    .map(|d| d.summary)
+            })
+            .collect()
+    };
+    let solo = |app: &App| app.repo().unwrap().history.solo.clone();
+
+    // Right-click a branch › Show only this branch.
+    menu_item(&mut h, "toolbar-glitch", "Show only this branch");
+    wait_for(&mut h, "the solo view", |app| {
+        !solo(app).is_empty() && !app.is_busy()
+    });
+    settle(&mut h);
+    assert_eq!(solo(h.state()), ["fix/ui/toolbar-glitch"]);
+    let shown = summaries(h.state());
+    assert!(shown.contains(&"Fix toolbar glitch".to_string()));
+    h.get_by_label_contains("Showing only fix/ui/toolbar-glitch");
+    screenshot(&mut h, "131-solo-view");
+
+    // Another one too, and main back in; then everything.
+    h.state_mut()
+        .repo_mut()
+        .unwrap()
+        .solo_act(SoloAct::Only("feature/graph".into()));
+    wait_for(&mut h, "feature/graph only", |app| {
+        solo(app) == ["feature/graph"] && !app.is_busy()
+    });
+    settle(&mut h);
+    let graph_only = summaries(h.state());
+    assert!(graph_only.contains(&"Colour lanes".to_string()));
+    assert!(
+        !graph_only.contains(&"Add icon".to_string()),
+        "main's newer commits left out"
+    );
+    menu_item(&mut h, "toolbar-glitch", "Show this branch too");
+    wait_for(&mut h, "two side by side", |app| {
+        solo(app).len() == 2 && !app.is_busy()
+    });
+    h.get_by_label_contains("Showing only feature/graph and fix/ui/toolbar-glitch");
+    h.get_by_label("+ main").click();
+    wait_for(&mut h, "main too", |app| {
+        solo(app).iter().any(|n| n == "main") && !app.is_busy()
+    });
+    settle(&mut h);
+    h.get_by_label("Show everything").click();
+    wait_for(&mut h, "everything", |app| {
+        solo(app).is_empty() && !app.is_busy()
+    });
+    assert_eq!(h.state().repo().unwrap().history.total(), all);
+
+    // Current branch only: main, here and on origin, following a checkout.
+    h.get_by_label("Current branch only").click();
+    wait_for(&mut h, "the checked-out branch", |app| {
+        solo(app) == ["main", "origin/main"] && !app.is_busy()
+    });
+    git(&sample, &["checkout", "-q", "fix/ui/toolbar-glitch"]);
+    let ctx = h.ctx.clone();
+    h.state_mut().repo_mut().unwrap().refresh(&ctx);
+    wait_for(&mut h, "following it", |app| {
+        solo(app) == ["fix/ui/toolbar-glitch"] && !app.is_busy()
+    });
+    h.get_by_label_contains("Showing only the checked-out branch, fix/ui/toolbar-glitch");
+    git(&sample, &["checkout", "-q", "main"]);
+    h.get_by_label("Current branch only").click();
+    wait_for(&mut h, "everything again", |app| {
+        solo(app).is_empty() && !app.is_busy()
+    });
+
+    // Hidden: everything but it.
+    menu_item(&mut h, "toolbar-glitch", "Hide this branch");
+    wait_for(&mut h, "hidden", |app| {
+        app.repo().unwrap().history.total() < all && !app.is_busy()
+    });
+    settle(&mut h);
+    assert!(!summaries(h.state()).contains(&"Fix toolbar glitch".to_string()));
+    h.get_by_label_contains("Hidden: fix/ui/toolbar-glitch");
+    screenshot(&mut h, "133-hidden");
+    h.get_by_label("Show them again").click();
+    wait_for(&mut h, "shown again", |app| {
+        app.repo().unwrap().history.total() == all && !app.is_busy()
+    });
+
+    // A commit not in view: everything for the moment, then back.
+    h.state_mut()
+        .repo_mut()
+        .unwrap()
+        .solo_act(SoloAct::Only("feature/graph".into()));
+    wait_for(&mut h, "feature/graph only", |app| {
+        solo(app) == ["feature/graph"] && !app.is_busy()
+    });
+    let icon = {
+        let out = std::process::Command::new("git")
+            .args(["log", "--format=%H", "--grep=Add icon", "main"])
+            .current_dir(sample.path())
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    h.state_mut().repo_mut().unwrap().select(&icon);
+    wait_for(&mut h, "it shown", |app| {
+        let r = app.repo().unwrap();
+        r.peek.is_some() && r.history.locate(&icon).is_some() && !app.is_busy()
+    });
+    settle(&mut h);
+    assert_eq!(selected_summary_of(h.state()).as_deref(), Some("Add icon"));
+    h.get_by_label("Back to the branches you chose").click();
+    wait_for(&mut h, "back", |app| {
+        let r = app.repo().unwrap();
+        r.peek.is_none() && solo(app) == ["feature/graph"] && !app.is_busy()
+    });
+    // Remembered for this repository.
+    settle(&mut h);
+    let key = h
+        .state()
+        .repo()
+        .unwrap()
+        .path()
+        .trim_end_matches(['/', '\\'])
+        .to_string();
+    assert_eq!(
+        h.state().settings().solo.get(&key).map(|s| s.only.clone()),
+        Some(vec!["feature/graph".to_string()])
+    );
+}

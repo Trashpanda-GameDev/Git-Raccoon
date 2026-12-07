@@ -206,23 +206,24 @@ Today the last commit's message can be changed with *Amend last commit*, and old
 - [x] **For agents:** an *edit a commit's message* tool, asking first, as other changes do.
 - Later: editing a commit on a branch that isn't checked out (in a temporary worktree); keeping merges after it (`--rebase-merges`); editing the author.
 
-## Designed (ready to build)
-
-### Solo view
+## Solo view (0.5.36)
 
 Clickable mockup: [Solo view](https://claude.ai/artifact/GJPYHxfpTYkC8c4GHWUskN); pictures in [docs/design/solo-view](docs/design/solo-view). Build work: the [Solo view milestone](https://github.com/Trashpanda-GameDev/Git-Raccoon/milestone/9).
 
 The graph, narrowed to the branches you care about. **A branch and its remote are one**: picking `feature/cache` or `origin/feature/cache` shows, adds, removes or hides both.
 
-- [ ] **Show only this branch:** right-click a branch (in the sidebar, or its label on the graph) › *Show only this branch*. The graph keeps its commits, all the way back, here and on origin. Labels on the commits shown still show (a tag, say); other branches' newer commits don't.
-- [ ] **A few side by side:** *Show this branch too* on another, or **+ Add a branch ▾** in the bar; *Take it out of the solo view* to drop one.
-- [ ] **The bar above the graph:** "Showing only feature/cache (here and on origin) · 9 of 3,100 commits", **+ main** (the default branch back in, to see where it started and what it's gained since), **+ Add a branch ▾**, **Show everything**.
-- [ ] **In the sidebar:** the branches shown marked ◎, the rest dimmed; ◎ on any branch adds it or takes it out.
-- [ ] **Current branch only:** a toggle in the toolbar that shows only what's checked out, following it when you switch.
-- [ ] **Hide this branch:** the other way round (bots, old releases): everything but it. The bar lists what's hidden, with *Show them again*. The checked-out branch can't be hidden.
-- [ ] **A commit that isn't shown** (a SHA clicked in the terminal, a request's commit, a search's answer): everything is shown for the moment, with "Back to only feature/cache" in the bar.
-- [ ] **Remembered for each repository**, after a restart too; the working changes row shows when the checked-out branch is in view; search and the arrow keys go through what's shown.
+- [x] **Show only this branch:** right-click a branch (in the sidebar, or its label on the graph) › *Show only this branch*. The graph keeps its commits, all the way back, here and on origin. Labels on the commits shown still show (a tag, say); other branches' newer commits don't.
+- [x] **A few side by side:** *Show this branch too* on another, or **+ Add a branch ▾** in the bar; *Take it out of the solo view* to drop one.
+- [x] **The bar above the graph:** "Showing only feature/cache (here and on origin) · 9 of 3,100 commits", **+ main** (the default branch back in, to see where it started and what it's gained since), **+ Add a branch ▾**, **Show everything**.
+- [x] **In the sidebar:** the branches shown marked ◎, the rest dimmed.
+  - [ ] Clicking ◎ on any branch to add it or take it out (the right-click menu does it for now).
+- [x] **Current branch only:** a toggle in the toolbar that shows only what's checked out, following it when you switch.
+- [x] **Hide this branch:** the other way round (bots, old releases): everything but it. The bar lists what's hidden, with *Show them again*. The checked-out branch can't be hidden.
+- [x] **A commit that isn't shown** (a SHA clicked in the terminal, a request's commit, a search's answer): everything is shown for the moment, with "Back to only feature/cache" in the bar.
+- [x] **Remembered for each repository**, after a restart too; the working changes row shows when the checked-out branch is in view; search and the arrow keys go through what's shown.
 - Later: agents asking for a solo view; saved sets of branches.
+
+## Designed (ready to build)
 
 ### Merge requests without leaving the app
 

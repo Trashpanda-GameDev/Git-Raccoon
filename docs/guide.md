@@ -105,6 +105,16 @@ Moving around:
 - **Right-click a heading** to hide sections you don't use (also in Settings › Appearance › Sidebar).
 - **Right-click a local branch › Pin to top** to keep it at the top of *Local* (pinned branches are listed by name, with a pin); *Unpin* puts it back.
 
+### Showing only some branches
+
+**Right-click a branch › Show only this branch** (in the sidebar, or its label on the graph) narrows the graph to it: its commits, all the way back, and nothing newer from other branches. A branch and its remote are one: picking `feature` or `origin/feature` shows both. A bar above the graph says what's shown ("Showing only feature/cache · 9 of 3,100 commits"), with **+ main** to add the default branch back in (to see where it started and what it has gained since), **+ Add a branch**, and **Show everything**. *Show this branch too* puts another beside it; *Take it out of the solo view* drops one. In the sidebar, the branches shown are marked ◎ and the rest dimmed.
+
+- **Current branch only** (the ◎ button beside the branch name in the toolbar, or the command palette) shows just what's checked out, and follows it when you switch.
+- **Hide this branch** does the opposite: everything but it (bots' branches, old releases). The bar lists what's hidden, with *Show them again*. The checked-out branch can't be hidden.
+- **Going to a commit that isn't shown** (a SHA clicked in the terminal, a request's commit, a search's answer) shows everything for the moment, with *Back to the branches you chose*.
+
+What's shown is remembered for each repository, after a restart too.
+
 ### Columns and panes
 
 - **Drag** the edge of the sidebar or details pane to resize it.

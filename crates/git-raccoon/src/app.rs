@@ -640,11 +640,16 @@ impl App {
             self.new_tab(ctx);
         }
         let id = self.tabs[self.active].id;
-        self.tabs[self.active].path = Some(key);
+        self.tabs[self.active].path = Some(key.clone());
         let p = path.clone();
         self.error = None;
-        self.opening
-            .push((path, Task::spawn(ctx, move || repo_view::load(&p)), id));
+        // Which branches it shows, as last time.
+        let solo = self.settings.solo.get(&key).cloned().unwrap_or_default();
+        self.opening.push((
+            path,
+            Task::spawn(ctx, move || repo_view::load(&p, &solo, false)),
+            id,
+        ));
     }
 
     /// Offers the crash reports in `dir` (left by earlier runs).
@@ -929,8 +934,9 @@ impl App {
             };
             match result {
                 Ok(loaded) => {
-                    let repo = RepoView::new(ctx, loaded);
+                    let mut repo = RepoView::new(ctx, loaded);
                     let root = repo.path().trim_end_matches(['/', '\\']).to_string();
+                    repo.solo = self.settings.solo.get(&root).cloned().unwrap_or_default();
                     self.settings.remember(&root);
                     self.settings.last_repo = Some(root.clone());
                     // Already open in another tab (opened by a subfolder, say): go there.
@@ -1039,6 +1045,8 @@ impl App {
             | Command::ManageProfiles
             | Command::GoTo { .. } => true,
             Command::FileHistory | Command::Blame => repo.diff_key().is_some(),
+            Command::CurrentBranchOnly => on_branch,
+            Command::ShowEverything => !repo.solo.is_all() || repo.peek.is_some(),
             Command::EditMessage => repo
                 .selected
                 .as_ref()
@@ -1144,6 +1152,18 @@ impl App {
             add(Command::OpenInEditor, format!("Open this file in {editor}"));
         }
         add(Command::EditMessage, "Edit this commit's message".into());
+        add(
+            Command::CurrentBranchOnly,
+            if repo.solo.current {
+                "Show every branch again".into()
+            } else {
+                format!("Show only the checked-out branch ({head})")
+            },
+        );
+        add(
+            Command::ShowEverything,
+            "Show every branch (no solo view, none hidden)".into(),
+        );
         add(Command::Find, "Search commits".into());
         add(Command::Refresh, "Refresh".into());
         add(Command::ToggleSidebar, "Show or hide the sidebar".into());
@@ -1303,6 +1323,14 @@ impl App {
                         repo.search.focus = true;
                     }
                     Command::Undo => repo.undo(ctx),
+                    Command::CurrentBranchOnly => {
+                        let on = !repo.solo.current;
+                        repo.solo_act(crate::repo_view::SoloAct::Current(on));
+                    }
+                    Command::ShowEverything => {
+                        repo.solo_act(crate::repo_view::SoloAct::Everything);
+                        repo.solo_act(crate::repo_view::SoloAct::UnhideAll);
+                    }
                     Command::EditMessage => {
                         repo.active_file = None;
                         repo.focus_message = true;
@@ -2070,6 +2098,7 @@ impl App {
                     auto_fetch: r.auto_fetch_status(self.settings.auto_fetch_minutes.min(60)),
                     pull: self.settings.pull,
                     push_tags: self.settings.push_tags,
+                    current_only: r.solo.current,
                 });
                 toolbar::show(
                     ui,
@@ -2091,6 +2120,11 @@ impl App {
             Some(toolbar::Action::NewBranch) => self.run_command(&ctx, Command::NewBranch),
             Some(toolbar::Action::Palette) => self.run_command(&ctx, Command::Palette),
             Some(toolbar::Action::Search) => self.run_command(&ctx, Command::Find),
+            Some(toolbar::Action::CurrentOnly(on)) => {
+                if let Some(r) = &mut self.repo {
+                    r.solo_act(crate::repo_view::SoloAct::Current(on));
+                }
+            }
             Some(toolbar::Action::Settings) => self.run_command(&ctx, Command::Settings),
             Some(toolbar::Action::Feedback) => self.run_command(&ctx, Command::Feedback),
             Some(toolbar::Action::Profile(pick)) => self.profile_pick(&ctx, pick),
@@ -2435,6 +2469,7 @@ impl App {
                         .map(|keys| keys.iter().cloned().collect())
                         .unwrap_or_default();
                     let before = collapsed.len();
+                    let solo = repo.solo_marks();
                     let shown = sidebar::show(
                         ui,
                         &repo.refs,
@@ -2444,6 +2479,7 @@ impl App {
                         &mut collapsed,
                         sidebar::Shown {
                             selected: selected.as_deref(),
+                            solo: &solo,
                             forge: repo.forge.as_ref(),
                             web: &repo.web,
                             hidden: &hidden,
@@ -3256,6 +3292,10 @@ impl App {
                         None => repo.highlight = None,
                     }
                 }
+                // Which branches are shown (a solo view, hidden ones).
+                if let Some(act) = solo_bar(ui, repo) {
+                    repo.solo_act(act);
+                }
                 if repo.search.open {
                     search_bar::show(&ctx, ui.max_rect(), repo);
                 }
@@ -3518,6 +3558,17 @@ impl App {
         });
         widgets::set_editor(&ctx, editor);
         self.panels(ui);
+        // Which branches the graph shows, kept for next time.
+        if let Some(repo) = &self.repo {
+            let key = repo.path().trim_end_matches(['/', '\\']).to_string();
+            if self.settings.solo.get(&key).unwrap_or(&Default::default()) != &repo.solo {
+                if repo.solo.is_all() {
+                    self.settings.solo.remove(&key);
+                } else {
+                    self.settings.solo.insert(key, repo.solo.clone());
+                }
+            }
+        }
         if let Some(file) = widgets::take_editor_asked(&ctx)
             && let Some(repo) = &self.repo
             && let Err(e) = crate::tools::open_in_editor(&self.settings, repo.path(), &file, 1)
@@ -3785,6 +3836,7 @@ fn repo_action(repo: &mut RepoView, ctx: &egui::Context, action: sidebar::Action
     match action {
         sidebar::Action::OpenWeb(url) => ctx.open_url(egui::OpenUrl::new_tab(url)),
         sidebar::Action::Jump(id) => repo.select(&id),
+        sidebar::Action::Solo(act) => repo.solo_act(act),
         sidebar::Action::StashApply(id) => repo.run(ctx, Op::StashApply(id)),
         sidebar::Action::StashPop(id) => repo.run(ctx, Op::StashPop(id)),
         sidebar::Action::StashDrop(id) => repo.confirm_drop(id),
@@ -4234,6 +4286,153 @@ fn new_draft_id() -> u64 {
 
 /// While a request's commits are marked in the graph: how many are here,
 /// and going back to it (`Some(Some(n))`) or clearing them (`Some(None)`).
+/// "a, b and c".
+fn listed(names: &[String]) -> String {
+    match names {
+        [] => String::new(),
+        [one] => one.clone(),
+        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
+    }
+}
+
+/// The bar over the graph when it doesn't show every branch: a solo view,
+/// hidden branches, or everything for the moment (to show a commit).
+fn solo_bar(ui: &mut egui::Ui, repo: &RepoView) -> Option<crate::repo_view::SoloAct> {
+    use crate::repo_view::SoloAct;
+    use egui_phosphor::regular as icon;
+    let solo = &repo.solo;
+    let shown_count = repo.history.commits();
+    let of_all = repo
+        .all_commits
+        .map(|all| format!("{shown_count} of {all} commits"))
+        .unwrap_or_else(|| format!("{shown_count} commits"));
+    let in_view: Vec<String> = {
+        let mut names: Vec<String> = Vec::new();
+        for n in &repo.history.solo {
+            let name = repo.branch_name(n);
+            if !names.contains(&name) {
+                names.push(name);
+            }
+        }
+        names
+    };
+    let any_remote = |list: &[String]| {
+        list.iter().any(|n| {
+            repo.refs
+                .remotes
+                .iter()
+                .flat_map(|r| &r.branches)
+                .any(|b| &b.full_name == n)
+        })
+    };
+    if repo.peek.is_none() && in_view.is_empty() && solo.hidden.is_empty() {
+        return None;
+    }
+    let mut chosen = None;
+    Frame::new()
+        .fill(theme::modified().gamma_multiply(0.14))
+        .inner_margin(Margin::symmetric(12, 5))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.horizontal_wrapped(|ui| {
+                if let Some(id) = &repo.peek {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  Showing everything, to show {}: it isn't on the branches in view.",
+                            icon::EYE,
+                            crate::format::short_sha(id)
+                        ))
+                        .color(theme::text()),
+                    );
+                    if ui.small_button("Back to the branches you chose").clicked() {
+                        chosen = Some(SoloAct::Back);
+                    }
+                    return;
+                }
+                if !in_view.is_empty() {
+                    let lead = if solo.current {
+                        format!("Showing only the checked-out branch, {}", listed(&in_view))
+                    } else {
+                        format!("Showing only {}", listed(&in_view))
+                    };
+                    ui.label(
+                        RichText::new(format!("{}  {lead}", icon::CROSSHAIR_SIMPLE))
+                            .color(theme::text()),
+                    );
+                    if any_remote(&repo.history.solo) {
+                        ui.label(RichText::new("(here and on its remote)").color(theme::muted()));
+                    }
+                    ui.label(RichText::new(format!("· {of_all}")).color(theme::muted()));
+                    let main = git_raccoon_core::repo::default_branch(repo.path());
+                    if main.as_ref().is_some_and(|m| !repo.in_solo(m) || solo.with_main) {
+                        let (text, on) = if solo.with_main {
+                            ("− main", false)
+                        } else {
+                            ("+ main", true)
+                        };
+                        let text = text.replace("main", main.as_deref().unwrap_or("main"));
+                        if ui
+                            .small_button(text)
+                            .on_hover_text("The default branch too: where this started, and what it's gained since")
+                            .clicked()
+                        {
+                            chosen = Some(SoloAct::WithMain(on));
+                        }
+                    }
+                    if !solo.current {
+                        ui.menu_button("+ Add a branch", |ui| {
+                            let mut offered: Vec<String> = Vec::new();
+                            let all = repo.refs.local.iter().map(|b| b.name.clone()).chain(
+                                repo.refs
+                                    .remotes
+                                    .iter()
+                                    .flat_map(|r| &r.branches)
+                                    .map(|b| b.full_name.clone()),
+                            );
+                            for name in all {
+                                let name = repo.branch_name(&name);
+                                if repo.in_solo(&name) || offered.contains(&name) {
+                                    continue;
+                                }
+                                if ui.button(&name).clicked() {
+                                    chosen = Some(SoloAct::Also(name.clone()));
+                                    ui.close();
+                                }
+                                offered.push(name);
+                            }
+                            if offered.is_empty() {
+                                ui.label(RichText::new("Every branch is shown").color(theme::muted()));
+                            }
+                        });
+                    }
+                    if ui.link("Show everything").clicked() {
+                        chosen = Some(SoloAct::Everything);
+                    }
+                    return;
+                }
+                let mut hidden: Vec<String> = Vec::new();
+                for h in &solo.hidden {
+                    let name = repo.branch_name(h);
+                    if !hidden.contains(&name) {
+                        hidden.push(name);
+                    }
+                }
+                ui.label(
+                    RichText::new(format!("{}  Hidden: {}", icon::EYE_SLASH, listed(&hidden)))
+                        .color(theme::text()),
+                );
+                if any_remote(&solo.hidden.iter().flat_map(|h| repo.branch_pair(h)).collect::<Vec<_>>()) {
+                    ui.label(RichText::new("(here and on its remote)").color(theme::muted()));
+                }
+                ui.label(RichText::new(format!("· {of_all}")).color(theme::muted()));
+                if ui.link("Show them again").clicked() {
+                    chosen = Some(SoloAct::UnhideAll);
+                }
+            });
+        });
+    chosen
+}
+
 fn highlight_bar(ui: &mut egui::Ui, repo: &RepoView) -> Option<Option<crate::repo_view::Mark>> {
     use crate::repo_view::Mark;
     let (mark, ids) = repo.highlight.as_ref()?;

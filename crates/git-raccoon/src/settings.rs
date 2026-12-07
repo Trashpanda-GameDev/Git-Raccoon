@@ -224,6 +224,9 @@ pub struct Settings {
     /// The command last used to test each commit when finding the commit
     /// that broke something, by repository path.
     pub bisect_commands: std::collections::BTreeMap<String, String>,
+    /// Which branches the graph shows (a solo view, hidden branches), by
+    /// repository path.
+    pub solo: std::collections::BTreeMap<String, Solo>,
     /// The programs to open conflicts, diffs and files in.
     pub merge_tool: ToolChoice,
     pub diff_tool: ToolChoice,
@@ -248,6 +251,32 @@ pub struct Settings {
 /// every look comes dark and light, 3 since the version run is noted, 4
 /// since the terminal is built in.
 const DEFAULTS: u32 = 4;
+
+/// Which branches a repository's graph shows. A branch and its remote are
+/// one (naming either brings both).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Solo {
+    /// Only these (a solo view); none: all.
+    pub only: Vec<String>,
+    /// All but these.
+    pub hidden: Vec<String>,
+    /// Only the checked-out branch, following it.
+    pub current: bool,
+    /// The default branch shown too, in a solo view.
+    pub with_main: bool,
+}
+
+impl Solo {
+    /// A solo view is on (some branches, or the current one).
+    pub fn is_solo(&self) -> bool {
+        self.current || !self.only.is_empty()
+    }
+
+    pub fn is_all(&self) -> bool {
+        !self.is_solo() && self.hidden.is_empty()
+    }
+}
 
 /// Which terminal Ctrl+` and "Open a terminal here" open.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -438,6 +467,7 @@ impl Default for Settings {
             profiles: Vec::new(),
             active_profile: 0,
             bisect_commands: std::collections::BTreeMap::new(),
+            solo: std::collections::BTreeMap::new(),
             merge_tool: ToolChoice::default(),
             diff_tool: ToolChoice::default(),
             editor: ToolChoice::default(),

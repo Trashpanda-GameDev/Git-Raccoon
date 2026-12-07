@@ -52,6 +52,10 @@ pub enum Command {
     OpenInEditor,
     /// The selected commit's message, ready to edit.
     EditMessage,
+    /// The graph: only the checked-out branch (or every branch again).
+    CurrentBranchOnly,
+    /// The graph: every branch.
+    ShowEverything,
     /// Find which commit broke something (the selected one, or HEAD, broken).
     FindBreak,
     /// Use this profile (by its place in the list).
@@ -186,6 +190,8 @@ pub const SHORTCUTS: &[(Command, Option<KeyboardShortcut>)] = &[
     (Command::Blame, None),
     (Command::OpenInEditor, None),
     (Command::EditMessage, None),
+    (Command::CurrentBranchOnly, None),
+    (Command::ShowEverything, None),
     (Command::Continue, None),
     (Command::Abort, None),
 ];

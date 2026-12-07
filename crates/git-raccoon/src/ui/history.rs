@@ -723,6 +723,9 @@ fn show_marked(
     marks: &crate::bisect_view::Marks,
 ) -> Option<Click> {
     let total = repo.history.total();
+    // For the branch labels' menus: what the graph shows.
+    let solo_marks = repo.solo_marks();
+    ui.data_mut(|d| d.insert_temp(crate::ui::sidebar::solo_marks_id(), solo_marks));
     // Commits whose message is being edited (not applied yet): a dot.
     let edited: std::collections::HashSet<String> = repo.message_drafts.keys().cloned().collect();
     let width = ui.available_width();
@@ -1583,6 +1586,12 @@ fn commit_menu(
             sidebar::copy_name(ui, &r.name);
             let mut action = None;
             sidebar::menu(ui, &mut action, items);
+            if matches!(r.kind, RefKind::Local | RefKind::Remote) {
+                let marks = ui
+                    .data(|d| d.get_temp::<sidebar::SoloMarks>(sidebar::solo_marks_id()))
+                    .unwrap_or_default();
+                sidebar::solo_menu(ui, &mut action, &r.name, &marks);
+            }
             chosen = action.map(Click::Branch);
             ui.separator();
         }

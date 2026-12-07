@@ -3,6 +3,10 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 0.5.36
+
+- **Show only some branches** (a solo view): right-click a branch › *Show only this branch*, here and on its remote together. Add others beside it, or the default branch with **+ main**; a bar says what's shown ("9 of 3,100 commits") with *Show everything*. **Current branch only** (◎ beside the branch name in the toolbar) follows whatever is checked out. **Hide this branch** does the opposite. Going to a commit that isn't shown shows everything for the moment. Remembered for each repository.
+
 ## 0.5.35
 
 - **No crash when the graphics card goes away** (#108): when Windows resets the graphics driver, the computer wakes from sleep, or a laptop switches graphics cards, the app couldn't draw any more and crashed ("Failed to create staging buffer…"). Now it saves and starts itself again, with your tabs as they were, and says why. It also draws with the integrated graphics card when there's a choice (a Git client needs no more, and it saves battery), which should make this rarer.

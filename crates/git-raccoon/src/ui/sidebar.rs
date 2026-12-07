@@ -567,6 +567,7 @@ struct Ctx<'s> {
     collapsed: &'s mut HashSet<String>,
     filtering: bool,
     selected: Option<&'s str>,
+    solo: &'s SoloMarks,
     action: Option<Action>,
     /// Branches picked with Ctrl+click or Shift+click: "origin/x" for
     /// remote ones, which are kept apart by `Picked`.
@@ -968,6 +969,8 @@ pub enum Action {
     LoadMore(bool),
     /// Pin a local branch to the top of the list, or unpin it.
     Pin(String, bool),
+    /// Change which branches the graph shows.
+    Solo(crate::repo_view::SoloAct),
     /// A new pull/merge request: from this branch, or the checked-out one.
     NewRequest(Option<String>),
     /// Open a page on the forge.
@@ -1451,9 +1454,110 @@ pub fn tag_items(name: &str, target: &str, remotes: &[String]) -> Vec<(String, b
 
 /// Shows the sidebar.
 /// What's shown as picked, and the forge's sections.
+/// Where the graph keeps its [`SoloMarks`] for its labels' menus.
+pub(crate) fn solo_marks_id() -> egui::Id {
+    egui::Id::new("solo-marks")
+}
+
+/// Which branches the graph shows, to mark them here.
+#[derive(Debug, Default, Clone)]
+pub struct SoloMarks {
+    /// In a solo view: the branches shown (each with its counterpart).
+    pub shown: Vec<String>,
+    /// Hidden branches (each with its counterpart).
+    pub hidden: Vec<String>,
+    /// The solo view follows the checked-out branch.
+    pub current: bool,
+    /// The checked-out branch, with its counterpart (it can't be hidden).
+    pub head: Vec<String>,
+}
+
+impl SoloMarks {
+    fn active(&self) -> bool {
+        !self.shown.is_empty()
+    }
+
+    /// Drawn fainter: out of the solo view, or hidden.
+    fn faint(&self, name: &str) -> bool {
+        (self.active() && !self.shown.iter().any(|n| n == name))
+            || self.hidden.iter().any(|n| n == name)
+    }
+
+    fn badge(&self, name: &str) -> Option<Badge> {
+        if self.active() && self.shown.iter().any(|n| n == name) {
+            Some(Badge {
+                text: icon::CROSSHAIR_SIMPLE.to_string(),
+                colour: theme::accent(),
+            })
+        } else if self.hidden.iter().any(|n| n == name) {
+            Some(Badge {
+                text: "hidden".into(),
+                colour: theme::muted(),
+            })
+        } else {
+            None
+        }
+    }
+}
+
+/// A branch's items for what the graph shows: only it, it too (or out),
+/// hidden (or back).
+pub(crate) fn solo_menu(ui: &mut egui::Ui, action: &mut Option<Action>, name: &str, m: &SoloMarks) {
+    use crate::repo_view::SoloAct;
+    ui.separator();
+    let mut item = |ui: &mut egui::Ui, text: String, enabled: bool, act: SoloAct| {
+        if ui.add_enabled(enabled, egui::Button::new(text)).clicked() {
+            *action = Some(Action::Solo(act));
+            ui.close();
+        }
+    };
+    let n = name.to_string();
+    item(
+        ui,
+        format!("{}  Show only this branch", icon::CROSSHAIR_SIMPLE),
+        true,
+        SoloAct::Only(n.clone()),
+    );
+    if m.active() && !m.current {
+        if m.shown.contains(&n) {
+            item(
+                ui,
+                "Take it out of the solo view".into(),
+                true,
+                SoloAct::Out(n.clone()),
+            );
+        } else {
+            item(
+                ui,
+                "Show this branch too".into(),
+                true,
+                SoloAct::Also(n.clone()),
+            );
+        }
+    }
+    if m.hidden.contains(&n) {
+        item(
+            ui,
+            "Show this branch again".into(),
+            true,
+            SoloAct::Unhide(n),
+        );
+    } else {
+        let checked_out = m.head.contains(&n);
+        item(
+            ui,
+            format!("{}  Hide this branch", icon::EYE_SLASH),
+            !checked_out,
+            SoloAct::Hide(n),
+        );
+    }
+}
+
 pub struct Shown<'a> {
     /// The selected commit.
     pub selected: Option<&'a str>,
+    /// Which branches the graph shows.
+    pub solo: &'a SoloMarks,
     pub forge: Option<&'a crate::forge_view::ForgeView>,
     /// The remotes' web pages.
     pub web: &'a crate::forge::Web,
@@ -1474,6 +1578,7 @@ pub fn show(
 ) -> Option<Action> {
     let Shown {
         selected,
+        solo,
         forge,
         web,
         hidden,
@@ -1610,6 +1715,7 @@ pub fn show(
         collapsed,
         filtering: !f.is_empty(),
         selected,
+        solo,
         action: None,
         picked: ui.data(|d| d.get_temp::<Vec<Picked>>(picked_id).unwrap_or_default()),
         anchor: ui.data(|d| {
@@ -1715,22 +1821,33 @@ pub fn show(
                         } else {
                             icon::GIT_BRANCH
                         };
-                        let response = row(
-                            ui,
-                            depth,
-                            glyph,
-                            name,
-                            &badges,
-                            c.selected == Some(b.target.as_str())
-                                || c.is_picked(&Picked::Local(b.name.clone())),
-                            b.is_head,
-                            &tooltip,
-                            b.is_head.then(|| {
-                                b.upstream
-                                    .as_ref()
-                                    .is_some_and(|u| !u.gone && u.ahead == 0 && u.behind == 0)
-                            }),
-                        );
+
+                        badges.extend(c.solo.badge(&b.name));
+                        let active = c.selected == Some(b.target.as_str())
+                            || c.is_picked(&Picked::Local(b.name.clone()));
+                        let faint = c.solo.faint(&b.name);
+                        let response = ui
+                            .scope(|ui| {
+                                if faint {
+                                    ui.multiply_opacity(0.45);
+                                }
+                                row(
+                                    ui,
+                                    depth,
+                                    glyph,
+                                    name,
+                                    &badges,
+                                    active,
+                                    b.is_head,
+                                    &tooltip,
+                                    b.is_head.then(|| {
+                                        b.upstream.as_ref().is_some_and(|u| {
+                                            !u.gone && u.ahead == 0 && u.behind == 0
+                                        })
+                                    }),
+                                )
+                            })
+                            .inner;
                         let me = Picked::Local(b.name.clone());
                         if response.double_clicked() {
                             c.action = Some(Action::Checkout(b.name.clone()));
@@ -1769,6 +1886,7 @@ pub fn show(
                                 c.action = Some(Action::Pin(b.name.clone(), !is_pinned));
                                 ui.close();
                             }
+                            solo_menu(ui, &mut c.action, &b.name, c.solo);
                         });
                     };
                     let mut pins: Vec<&LocalBranch> = local
@@ -1883,18 +2001,29 @@ pub fn show(
                                 &key,
                                 1,
                                 &mut |ui, c, b: &RemoteBranch, name, depth| {
-                                    let response = row(
-                                        ui,
-                                        depth,
-                                        icon::GIT_BRANCH,
-                                        name,
-                                        &[],
-                                        c.selected == Some(b.target.as_str())
-                                            || c.is_picked(&Picked::Remote(b.full_name.clone())),
-                                        false,
-                                        &b.full_name,
-                                        None,
-                                    );
+                                    let badges: Vec<Badge> =
+                                        c.solo.badge(&b.full_name).into_iter().collect();
+                                    let active = c.selected == Some(b.target.as_str())
+                                        || c.is_picked(&Picked::Remote(b.full_name.clone()));
+                                    let faint = c.solo.faint(&b.full_name);
+                                    let response = ui
+                                        .scope(|ui| {
+                                            if faint {
+                                                ui.multiply_opacity(0.45);
+                                            }
+                                            row(
+                                                ui,
+                                                depth,
+                                                icon::GIT_BRANCH,
+                                                name,
+                                                &badges,
+                                                active,
+                                                false,
+                                                &b.full_name,
+                                                None,
+                                            )
+                                        })
+                                        .inner;
                                     let me = Picked::Remote(b.full_name.clone());
                                     if response.double_clicked() {
                                         c.action =
@@ -1914,6 +2043,7 @@ pub fn show(
                                         let items =
                                             remote_branch_items(&b.full_name, &b.target, head);
                                         menu(ui, &mut c.action, items);
+                                        solo_menu(ui, &mut c.action, &b.full_name, c.solo);
                                     });
                                 },
                             );

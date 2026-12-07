@@ -39,6 +39,126 @@ pub struct GraphCommit {
     pub edges: Vec<Edge>,
 }
 
+/// Which branches the history is walked from: all (the default), only
+/// some (a solo view), or all but some (hidden). Names as shown: `main`,
+/// `origin/main`. A branch and its remote are one: naming either brings
+/// the other.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Focus {
+    pub only: Vec<String>,
+    pub hidden: Vec<String>,
+}
+
+impl Focus {
+    pub fn is_all(&self) -> bool {
+        self.only.is_empty() && self.hidden.is_empty()
+    }
+}
+
+/// The full names of the refs a branch name stands for: the branch, and
+/// its counterpart (a local branch's upstream, or the same name on a
+/// remote; a remote branch's local branch).
+pub fn branch_pair(repo: &Repository, name: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Ok(local) = repo.find_branch(name, git2::BranchType::Local) {
+        out.push(format!("refs/heads/{name}"));
+        match local.upstream() {
+            Ok(up) => {
+                if let Some(n) = up.get().name() {
+                    out.push(n.to_string());
+                }
+            }
+            Err(_) => {
+                // No upstream (or its remote is gone): the same name on a
+                // remote.
+                if let Ok(refs) = repo.references_glob(&format!("refs/remotes/*/{name}")) {
+                    for r in refs.flatten() {
+                        if let Some(n) = r.name()
+                            && n.split('/').count() == name.split('/').count() + 3
+                        {
+                            out.push(n.to_string());
+                        }
+                    }
+                }
+            }
+        }
+    } else if repo.find_branch(name, git2::BranchType::Remote).is_ok() {
+        let full = format!("refs/remotes/{name}");
+        out.push(full.clone());
+        // The local branches following it; else one of the same name.
+        let mut followed = false;
+        if let Ok(branches) = repo.branches(Some(git2::BranchType::Local)) {
+            for (b, _) in branches.flatten() {
+                if b.upstream()
+                    .ok()
+                    .and_then(|u| u.get().name().map(String::from))
+                    == Some(full.clone())
+                    && let Some(n) = b.get().name()
+                {
+                    out.push(n.to_string());
+                    followed = true;
+                }
+            }
+        }
+        if !followed
+            && let Some((_, short)) = name.split_once('/')
+            && repo.find_branch(short, git2::BranchType::Local).is_ok()
+        {
+            out.push(format!("refs/heads/{short}"));
+        }
+    }
+    out
+}
+
+/// The checked-out branch, if HEAD is on one.
+pub fn head_branch(path: &str) -> Option<String> {
+    let repo = Repository::discover(path).ok()?;
+    let head = repo.head().ok()?;
+    head.is_branch()
+        .then(|| head.shorthand().map(String::from))
+        .flatten()
+}
+
+/// The repository's main branch: the remote's default (`origin/HEAD`, by
+/// its local branch when there is one), else `main` or `master`.
+pub fn default_branch(path: &str) -> Option<String> {
+    let repo = Repository::discover(path).ok()?;
+    if let Ok(r) = repo.find_reference("refs/remotes/origin/HEAD")
+        && let Some(target) = r.symbolic_target()
+    {
+        let short = target.trim_start_matches("refs/remotes/origin/");
+        if repo.find_branch(short, git2::BranchType::Local).is_ok() {
+            return Some(short.to_string());
+        }
+        return Some(format!("origin/{short}"));
+    }
+    ["main", "master"]
+        .into_iter()
+        .find(|n| repo.find_branch(n, git2::BranchType::Local).is_ok())
+        .map(String::from)
+}
+
+/// How many commits all branches, remote branches, tags and HEAD reach
+/// (to say "9 of 3,100" in a solo view).
+pub fn count_all(path: &str) -> Option<usize> {
+    crate::cli::run(
+        path,
+        &[
+            "rev-list",
+            "--count",
+            "--branches",
+            "--remotes",
+            "--tags",
+            "HEAD",
+        ],
+        None,
+    )
+    .ok()?
+    .trim()
+    .parse()
+    .ok()
+}
+
 /// One page of the graph, `commits[i]` being row `offset + i`.
 #[derive(Debug)]
 pub struct GraphPage {
@@ -70,6 +190,9 @@ pub struct History {
     index: HashMap<Oid, usize, BuildHasherDefault<OidHasher>>,
     layout: graph::Layout,
     labels: HashMap<Oid, Vec<RefLabel>>,
+    /// In a solo view: the branches shown (`main`, `origin/main`), each
+    /// with its counterpart. Empty when everything is.
+    pub solo: Vec<String>,
 }
 
 /// Hashes commit ids, which are already random: their first bytes will do.
@@ -180,7 +303,31 @@ impl History {
     /// Walks every commit reachable from any branch, remote branch, tag or
     /// HEAD, newest first, and lays out the graph.
     pub fn load(path: &str, snapshot: u64) -> Result<History> {
+        Self::load_focused(path, snapshot, &Focus::default())
+    }
+
+    /// [`History::load`], from the branches `focus` names (or all but the
+    /// ones it hides). Names that no longer exist are passed over; with
+    /// none of a solo view's left, it's everything.
+    pub fn load_focused(path: &str, snapshot: u64, focus: &Focus) -> Result<History> {
         let repo = Repository::discover(path)?;
+        let only: std::collections::HashSet<String> = focus
+            .only
+            .iter()
+            .flat_map(|n| branch_pair(&repo, n))
+            .collect();
+        let hidden: std::collections::HashSet<String> = focus
+            .hidden
+            .iter()
+            .flat_map(|n| branch_pair(&repo, n))
+            .collect();
+        let walked = |full: &str| {
+            if only.is_empty() {
+                !hidden.contains(full)
+            } else {
+                only.contains(full)
+            }
+        };
         let head = repo.head().ok();
         let head_branch = match &head {
             Some(h) => h.is_branch().then(|| h.name().map(String::from)).flatten(),
@@ -213,8 +360,11 @@ impl History {
             let Ok(commit) = reference.peel_to_commit() else {
                 continue; // tags on trees or blobs
             };
-            walk.push(commit.id())?;
-            tips.push(commit.id());
+            // Labelled whether walked or not: shown when their commit is.
+            if walked(reference.name().unwrap_or_default()) {
+                walk.push(commit.id())?;
+                tips.push(commit.id());
+            }
             labels.entry(commit.id()).or_default().push(RefLabel {
                 name: reference.shorthand().unwrap_or_default().to_string(),
                 kind,
@@ -223,11 +373,15 @@ impl History {
             });
         }
 
+        let head_walked =
+            only.is_empty() || head_branch.as_deref().is_some_and(|b| only.contains(b));
         if let Some(head) = head.as_ref()
             && let Some(id) = head.target()
         {
-            walk.push(id)?;
-            tips.push(id);
+            if head_walked {
+                walk.push(id)?;
+                tips.push(id);
+            }
             if !head.is_branch() {
                 labels.entry(id).or_default().push(RefLabel {
                     name: "HEAD".into(),
@@ -281,6 +435,18 @@ impl History {
             index,
             layout,
             labels,
+            solo: {
+                let mut solo: Vec<String> = only
+                    .iter()
+                    .map(|n| {
+                        n.trim_start_matches("refs/heads/")
+                            .trim_start_matches("refs/remotes/")
+                            .to_string()
+                    })
+                    .collect();
+                solo.sort();
+                solo
+            },
         })
     }
 
@@ -316,6 +482,16 @@ impl History {
 
     pub fn total(&self) -> usize {
         self.ids.len()
+    }
+
+    /// How many of the rows are commits (not stashes, shown beside theirs).
+    pub fn commits(&self) -> usize {
+        let stashes = self
+            .labels
+            .values()
+            .filter(|l| l.iter().any(|r| r.kind == RefKind::Stash))
+            .count();
+        self.ids.len().saturating_sub(stashes)
     }
 
     /// The row of a commit, if it is in the history.
@@ -577,5 +753,95 @@ mod paging_tests {
         assert_eq!(h.locate("0000000000000000000000000000000000000000"), None);
         assert_eq!(h.locate("not a sha"), None);
         assert!(h.page(100, 10).unwrap().commits.is_empty());
+    }
+
+    #[test]
+    fn walks_only_the_branches_in_a_solo_view() {
+        let t = TempRepo::new();
+        crate::merge::tests::identity(&t);
+        let git = |args: &[&str]| crate::merge::tests::git(&t, args);
+        git(&["symbolic-ref", "HEAD", "refs/heads/main"]);
+        for (file, msg) in [("a", "a"), ("b", "b")] {
+            t.write(file, file);
+            git(&["add", "."]);
+            git(&["commit", "-q", "-m", msg]);
+        }
+        git(&["tag", "v1"]);
+        git(&["checkout", "-q", "-b", "feature"]);
+        for (file, msg) in [("f1", "f1"), ("f2", "f2")] {
+            t.write(file, file);
+            git(&["add", "."]);
+            git(&["commit", "-q", "-m", msg]);
+        }
+        // Its remote one commit behind, and set as its upstream.
+        git(&["update-ref", "refs/remotes/origin/feature", "HEAD~1"]);
+        git(&["config", "branch.feature.remote", "origin"]);
+        git(&["config", "branch.feature.merge", "refs/heads/feature"]);
+        git(&["checkout", "-q", "main"]);
+        t.write("m", "m");
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "main moves on"]);
+        git(&["checkout", "-q", "-b", "other", "main~1"]);
+        t.write("o", "o");
+        git(&["add", "."]);
+        git(&["commit", "-q", "-m", "other"]);
+        git(&["checkout", "-q", "main"]);
+        let summaries = |focus: &Focus| {
+            let h = History::load_focused(t.path(), 1, focus).unwrap();
+            let page = h.page(0, 100).unwrap();
+            (
+                page.commits
+                    .iter()
+                    .map(|c| c.summary.clone())
+                    .collect::<Vec<_>>(),
+                h.solo.clone(),
+                page.commits
+                    .iter()
+                    .flat_map(|c| c.refs.iter().map(|r| r.name.clone()))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        let everything = summaries(&Focus::default()).0;
+        assert_eq!(everything.len(), 6);
+
+        // The branch, here and on origin, either way round.
+        for name in ["feature", "origin/feature"] {
+            let (shown, solo, labels) = summaries(&Focus {
+                only: vec![name.into()],
+                hidden: vec![],
+            });
+            assert_eq!(shown, ["f2", "f1", "b", "a"], "{name}");
+            assert_eq!(solo, ["feature", "origin/feature"]);
+            assert!(
+                labels.contains(&"v1".to_string()),
+                "labels on what's shown stay"
+            );
+            assert!(
+                !labels.contains(&"main".to_string()),
+                "main's newer commit isn't shown"
+            );
+        }
+        // Two side by side; with the checked-out one, HEAD too.
+        let (shown, _, _) = summaries(&Focus {
+            only: vec!["feature".into(), "main".into()],
+            hidden: vec![],
+        });
+        assert_eq!(shown.len(), 5);
+        assert!(!shown.contains(&"other".to_string()));
+        // Hidden: everything but it.
+        let (shown, solo, _) = summaries(&Focus {
+            only: vec![],
+            hidden: vec!["other".into()],
+        });
+        assert_eq!(shown.len(), 5);
+        assert!(!shown.contains(&"other".to_string()));
+        assert!(solo.is_empty());
+        // Gone since: everything.
+        let (shown, _, _) = summaries(&Focus {
+            only: vec!["gone".into()],
+            hidden: vec![],
+        });
+        assert_eq!(shown.len(), 6);
+        assert_eq!(count_all(t.path()), Some(6));
     }
 }

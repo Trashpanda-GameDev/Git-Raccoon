@@ -12,8 +12,11 @@ use git_raccoon_core::details::{self, CommitDetails, LineKind};
 use git_raccoon_core::interactive::{self, Step};
 use git_raccoon_core::merge::{self, MergeMode};
 use git_raccoon_core::refs::{self, Refs};
+use git_raccoon_core::repo::Focus;
 use git_raccoon_core::repo::{GraphCommit, History};
 use git_raccoon_core::reword;
+
+use crate::settings::Solo;
 use git_raccoon_core::rewrite::{self, ResetMode};
 use git_raccoon_core::stage::{self, Pick};
 use git_raccoon_core::sync::{self, Progress, PullMode};
@@ -36,6 +39,9 @@ const MAX_CACHED: usize = 20_000;
 /// A freshly read repository.
 pub struct Loaded {
     pub history: History,
+    /// In a solo view (or with branches hidden): how many commits there
+    /// are in all.
+    pub all_commits: Option<usize>,
     pub refs: Refs,
     /// HEAD's commit when it was read.
     pub head: Option<String>,
@@ -51,9 +57,19 @@ pub struct Extras {
     pub lfs: Option<bool>,
 }
 
-pub fn load(path: &str) -> Result<Loaded, String> {
+pub fn load(path: &str, solo: &Solo, everything: bool) -> Result<Loaded, String> {
     git_raccoon_core::trust::check(path).map_err(|e| e.to_string())?;
-    let history = History::load(path, 0).map_err(|e| e.to_string())?;
+    let focus = if everything {
+        Focus::default()
+    } else {
+        focus_for(path, solo)
+    };
+    let history = History::load_focused(path, 0, &focus).map_err(|e| e.to_string())?;
+    let all_commits = if focus.is_all() {
+        None
+    } else {
+        git_raccoon_core::repo::count_all(path)
+    };
     let refs = refs::load_refs(path).map_err(|e| e.to_string())?;
     let head = undo::head_id(path).ok().flatten();
     let extras = Extras {
@@ -63,10 +79,34 @@ pub fn load(path: &str) -> Result<Loaded, String> {
     };
     Ok(Loaded {
         history,
+        all_commits,
         refs,
         head,
         extras,
     })
+}
+
+/// The branches a repository's graph is walked from, for its solo
+/// settings: the checked-out one (following it), or those chosen, with the
+/// default branch when asked; all but the hidden ones otherwise.
+fn focus_for(path: &str, solo: &Solo) -> Focus {
+    use git_raccoon_core::repo::{default_branch, head_branch};
+    let mut only: Vec<String> = if solo.current {
+        head_branch(path).into_iter().collect()
+    } else {
+        solo.only.clone()
+    };
+    if solo.with_main
+        && !only.is_empty()
+        && let Some(main) = default_branch(path)
+        && !only.contains(&main)
+    {
+        only.push(main);
+    }
+    Focus {
+        only,
+        hidden: solo.hidden.clone(),
+    }
 }
 
 /// Rows of the history read on demand and kept for reuse.
@@ -145,6 +185,28 @@ pub enum Source {
 
 /// A diff: where from, the file, and whether it's the whole file.
 pub type DiffKey = (Source, String, bool);
+
+/// A change to which branches the graph shows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SoloAct {
+    /// Only this branch (here and on its remote).
+    Only(String),
+    /// This branch too.
+    Also(String),
+    /// This one out of the solo view.
+    Out(String),
+    Hide(String),
+    Unhide(String),
+    UnhideAll,
+    /// Only the checked-out branch, following it.
+    Current(bool),
+    /// The default branch too.
+    WithMain(bool),
+    /// Every branch (the solo view off).
+    Everything,
+    /// Back from showing everything for a moment.
+    Back,
+}
 
 /// A commit's message being edited, before it's applied.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -1795,6 +1857,15 @@ pub struct RepoView {
     rewording: Option<(String, usize)>,
     /// Select this commit once the history has reloaded.
     reveal_commit: Option<String>,
+    /// Which branches the graph shows (a solo view, hidden branches).
+    pub solo: Solo,
+    /// Everything shown for the moment, to show this commit (not on the
+    /// branches in the solo view).
+    pub peek: Option<String>,
+    /// How many commits there are in all, when not all are shown.
+    pub all_commits: Option<usize>,
+    /// Reload the history on the next frame.
+    needs_refresh: bool,
     /// While something's in progress: its conflicted files (how each
     /// conflicts), the files resolved since it started, and whether the
     /// history is shown in place of the conflicts' overview.
@@ -1934,6 +2005,10 @@ impl RepoView {
             focus_message: false,
             rewording: None,
             reveal_commit: None,
+            solo: Solo::default(),
+            peek: None,
+            all_commits: loaded.all_commits,
+            needs_refresh: false,
             conflict_files: Vec::new(),
             resolved_here: std::collections::BTreeSet::new(),
             history_over_conflicts: false,
@@ -3733,7 +3808,9 @@ impl RepoView {
     pub fn refresh(&mut self, ctx: &egui::Context) {
         let path = self.path().to_string();
         self.refresh_started = std::time::Instant::now();
-        self.refreshing = Some(Task::spawn(ctx, move || load(&path)));
+        let (solo, everything) = (self.solo.clone(), self.peek.is_some());
+        self.needs_refresh = false;
+        self.refreshing = Some(Task::spawn(ctx, move || load(&path, &solo, everything)));
         self.refresh_status(ctx);
     }
 
@@ -3768,6 +3845,9 @@ impl RepoView {
         self.images.poll();
         self.search.poll();
 
+        if self.needs_refresh {
+            self.refresh(ctx);
+        }
         if self.history_changed.swap(false, Ordering::Relaxed) && self.refreshing.is_none() {
             self.refresh(ctx);
         }
@@ -4069,6 +4149,7 @@ impl RepoView {
     /// Swaps in a reloaded history, keeping the selection and open diff.
     fn replace(&mut self, loaded: Loaded) {
         self.history = Arc::new(loaded.history);
+        self.all_commits = loaded.all_commits;
         self.refs = loaded.refs;
         self.extras = loaded.extras;
         // HEAD moved elsewhere (outside the app, say): the undo no longer applies.
@@ -4155,7 +4236,150 @@ impl RepoView {
     /// Selects a commit by id and scrolls to it.
     pub fn select(&mut self, id: &str) {
         let row = self.history.locate(id);
+        // Not on the branches shown: everything, for the moment, to show it.
+        if row.is_none() && !self.solo.is_all() && self.peek.is_none() {
+            self.peek = Some(id.to_string());
+            self.reveal_commit = Some(id.to_string());
+            self.needs_refresh = true;
+        }
         self.select_row(id.to_string(), row);
+    }
+
+    /// The names a branch goes by here and on its remote (`feature`,
+    /// `origin/feature`): a branch and its remote are one.
+    pub fn branch_pair(&self, name: &str) -> Vec<String> {
+        let mut out = vec![name.to_string()];
+        if let Some(local) = self.refs.local.iter().find(|b| b.name == name) {
+            match &local.upstream {
+                Some(up) => out.push(up.name.clone()),
+                None => out.extend(
+                    self.refs
+                        .remotes
+                        .iter()
+                        .flat_map(|r| &r.branches)
+                        .filter(|b| b.name == name)
+                        .map(|b| b.full_name.clone()),
+                ),
+            }
+        } else {
+            let following: Vec<String> = self
+                .refs
+                .local
+                .iter()
+                .filter(|b| b.upstream.as_ref().is_some_and(|u| u.name == name))
+                .map(|b| b.name.clone())
+                .collect();
+            if following.is_empty() {
+                if let Some((_, short)) = name.split_once('/')
+                    && self.refs.local.iter().any(|b| b.name == short)
+                {
+                    out.insert(0, short.to_string());
+                }
+            } else {
+                for f in following.into_iter().rev() {
+                    out.insert(0, f);
+                }
+            }
+        }
+        out
+    }
+
+    /// The branch's name for saying (its local name, when it has one).
+    pub fn branch_name(&self, name: &str) -> String {
+        self.branch_pair(name).remove(0)
+    }
+
+    /// Whether `name` (or its counterpart) is hidden.
+    pub fn is_hidden(&self, name: &str) -> bool {
+        self.branch_pair(name)
+            .iter()
+            .any(|n| self.solo.hidden.contains(n))
+    }
+
+    /// What the sidebar marks: the branches in the solo view, and those
+    /// hidden, each with its counterpart.
+    pub fn solo_marks(&self) -> crate::ui::sidebar::SoloMarks {
+        crate::ui::sidebar::SoloMarks {
+            shown: self.history.solo.clone(),
+            hidden: self
+                .solo
+                .hidden
+                .iter()
+                .flat_map(|h| self.branch_pair(h))
+                .collect(),
+            current: self.solo.current,
+            head: self
+                .head_branch()
+                .map(|h| self.branch_pair(h))
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Whether `name` is in the solo view being shown.
+    pub fn in_solo(&self, name: &str) -> bool {
+        self.history.solo.iter().any(|n| n == name)
+    }
+
+    /// Changes which branches are shown, reloading the history.
+    pub fn solo_act(&mut self, act: SoloAct) {
+        let before = self.solo.clone();
+        let s = &mut self.solo;
+        match act {
+            SoloAct::Only(n) => {
+                let pair = self.branch_pair(&n);
+                let s = &mut self.solo;
+                s.current = false;
+                s.only = vec![n];
+                s.hidden.retain(|h| !pair.contains(h));
+            }
+            SoloAct::Also(n) => {
+                let pair = self.branch_pair(&n);
+                let s = &mut self.solo;
+                if !s.only.iter().any(|o| pair.contains(o)) {
+                    s.only.push(n);
+                }
+            }
+            SoloAct::Out(n) => {
+                let pair = self.branch_pair(&n);
+                let s = &mut self.solo;
+                s.only.retain(|o| !pair.contains(o));
+                if s.only.is_empty() {
+                    s.with_main = false;
+                }
+            }
+            SoloAct::Hide(n) => {
+                let pair = self.branch_pair(&n);
+                let s = &mut self.solo;
+                s.only.retain(|o| !pair.contains(o));
+                if !s.hidden.iter().any(|h| pair.contains(h)) {
+                    s.hidden.push(n);
+                }
+            }
+            SoloAct::Unhide(n) => {
+                let pair = self.branch_pair(&n);
+                self.solo.hidden.retain(|h| !pair.contains(h));
+            }
+            SoloAct::UnhideAll => s.hidden.clear(),
+            SoloAct::Current(on) => {
+                s.current = on;
+                if on {
+                    s.only.clear();
+                } else {
+                    s.with_main = false;
+                }
+            }
+            SoloAct::WithMain(on) => s.with_main = on,
+            SoloAct::Everything => {
+                s.only.clear();
+                s.current = false;
+                s.with_main = false;
+            }
+            SoloAct::Back => {}
+        }
+        if self.solo != before || self.peek.is_some() {
+            self.peek = None;
+            self.needs_refresh = true;
+        }
     }
 
     pub fn select_row(&mut self, id: String, row: Option<usize>) {

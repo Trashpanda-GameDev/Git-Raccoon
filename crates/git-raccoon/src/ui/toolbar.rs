@@ -35,6 +35,8 @@ pub enum Action {
     Palette,
     /// Search the commits (as Ctrl+F does).
     Search,
+    /// Show only the checked-out branch in the graph, or everything.
+    CurrentOnly(bool),
     Settings,
     Feedback,
     /// Open a terminal in the repository's folder.
@@ -77,6 +79,8 @@ pub struct OpenRepo<'a> {
     pub pull: PullOptions,
     /// Pushing sends the tags too.
     pub push_tags: bool,
+    /// The graph shows only the checked-out branch.
+    pub current_only: bool,
 }
 
 pub fn show(
@@ -90,6 +94,8 @@ pub fn show(
     // A downloaded update's version, waiting for a restart.
     update: Option<&str>,
 ) -> Option<Action> {
+    // Read before `repo` is taken apart below.
+    let current_only = repo.as_ref().map(|r| r.current_only);
     let mut action = None;
     // Commits can only be searched in a repository.
     let searchable = repo.is_some();
@@ -110,7 +116,7 @@ pub fn show(
         if let Some(repo) = repo {
             ui.add_space(8.0);
             let button =
-                RichText::new(format!("{}  {}", cut(repo.name, tight, 18), icon::CARET_DOWN))
+                RichText::new(format!("{}  {}", cut(repo.name, tight, 16), icon::CARET_DOWN))
                     .strong();
             let menu = ui.menu_button(button, |ui| {
                 ui.set_width(420.0);
@@ -135,7 +141,7 @@ pub fn show(
             menu.response.on_hover_text(repo.path);
 
             let full_branch = repo.branch.unwrap_or("detached HEAD");
-            let branch = cut(full_branch, tight, 22);
+            let branch = cut(full_branch, tight, 18);
             let pill = egui::Frame::new()
                 .fill(theme::bg())
                 .corner_radius(10)
@@ -150,6 +156,24 @@ pub fn show(
                 .response;
             if tight {
                 pill.on_hover_text(full_branch);
+            }
+            // Beside the branch: show only it in the graph, following it.
+            if let Some(on) = current_only {
+                let button = ui
+                    .add(egui::Button::selectable(
+                        on,
+                        RichText::new(icon::CROSSHAIR_SIMPLE).size(14.0),
+                    ))
+                    .on_hover_text(if on {
+                        "Showing only the checked-out branch: click to show every branch"
+                    } else {
+                        "Current branch only: show just the checked-out branch (here and on its remote) in the graph, following it when you switch"
+                    });
+                ui.ctx()
+                    .accesskit_node_builder(button.id, |n| n.set_label("Current branch only"));
+                if button.clicked() {
+                    action = Some(Action::CurrentOnly(!on));
+                }
             }
 
             ui.add_enabled_ui(!repo.refreshing, |ui| {
