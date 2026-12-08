@@ -3,6 +3,11 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 1.0.1
+
+- **Agents can set labels on pull/merge requests** (#136): *start_request* fills in labels, reviewers and assignees too, and *set_request_labels* gives the open request its labels (asking you first, showing what they are now and what they'd be). A request's labels show in its header, and agents read them in *get_request*.
+- **Night Ink**, a new look: inky blue-black with a periwinkle accent, and a light version (Settings › Appearance).
+
 ## 1.0.0
 
 Git Raccoon 1.0: everything on the roadmap to a first full release is in, from the graph, staging and syncing to pull/merge requests, conflicts, SSH, profiles, finding the commit that broke something, merge tools, a built-in terminal and editing commit messages. New in this one:

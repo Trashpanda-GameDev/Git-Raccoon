@@ -313,12 +313,15 @@ pub enum ThemeChoice {
     HighContrast,
     /// The original look: slate and teal.
     Classic,
+    /// Inky blue-black, with a periwinkle accent.
+    NightInk,
 }
 
 impl ThemeChoice {
     /// The choices offered, in order.
-    pub const ALL: [ThemeChoice; 6] = [
+    pub const ALL: [ThemeChoice; 7] = [
         ThemeChoice::Raccoon,
+        ThemeChoice::NightInk,
         ThemeChoice::Classic,
         ThemeChoice::Pastel,
         ThemeChoice::Forest,
@@ -339,6 +342,7 @@ impl ThemeChoice {
             ThemeChoice::Forest => Family::Forest,
             ThemeChoice::Paper => Family::Paper,
             ThemeChoice::HighContrast => Family::HighContrast,
+            ThemeChoice::NightInk => Family::NightInk,
         }
     }
 }

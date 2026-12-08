@@ -519,10 +519,10 @@ Agents such as Claude Code, Claude Desktop or Cursor can work with Git Raccoon t
 What an agent can do:
 
 - **Read, freely:** the repositories open here, what you're looking at, status, history and search, commits and diffs, branches, tags and stashes, and pull/merge requests with their threads.
-- **Show you things:** select a commit, open a request or a repository, or start a new request filled in for you to check and open.
+- **Show you things:** select a commit, open a request or a repository, or start a new request filled in for you to check and open (title, description, labels, reviewers and assignees).
 - **Change things, once you allow it:** stage, commit, branches, checkout, stash, tags, merge, fetch, pull and push, and [finding which commit broke something](#finding-which-commit-broke-something). Each change asks you: *Allow*, *Allow for this session*, or *Deny*. Discarding changes asks every time. Pushes never force, and pulls never throw changes away.
 - **Propose conflict resolutions:** they read the conflicts in progress and propose a file's resolution with their reasoning; you choose whether to use it (see *Conflicts*).
-- **Comment on requests, as drafts:** comments and replies go into your drafts; you send them when you finish your review. Resolving a thread asks you first.
+- **Comment on requests, as drafts:** comments and replies go into your drafts; you send them when you finish your review. Resolving a thread, and setting the open request's labels, ask you first.
 
 A robot in the toolbar shows while an agent is connected. Agents can only connect from this computer, with a key the app keeps beside its settings.
 

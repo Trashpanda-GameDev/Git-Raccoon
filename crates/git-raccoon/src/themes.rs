@@ -428,4 +428,17 @@ mod tests {
         assert_eq!(unique_name("Mine", &themes), "Mine 3");
         assert_eq!(unique_name(" Other ", &themes), "Other");
     }
+
+    #[test]
+    fn night_ink_is_built_in_as_its_file_says() {
+        use crate::theme::Family;
+        let file = CustomTheme::from_json(include_str!("../assets/themes/night-ink.json")).unwrap();
+        assert_eq!(file.name, "Night Ink");
+        for light in [false, true] {
+            let built_in = *Family::NightInk.look(light).palette();
+            assert_eq!(built_in, file.palette(light));
+            assert_eq!(built_in.colours(), *file.colours(light));
+        }
+        assert_eq!(ThemeChoice::NightInk.family().name(), "Night Ink");
+    }
 }

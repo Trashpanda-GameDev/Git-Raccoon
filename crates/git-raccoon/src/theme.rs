@@ -542,6 +542,7 @@ const HIGHCONTRAST_LIGHT: Palette = Palette {
 pub enum Family {
     Classic,
     Raccoon,
+    NightInk,
     Pastel,
     Forest,
     Paper,
@@ -550,8 +551,9 @@ pub enum Family {
 
 impl Family {
     /// In the order they're offered: Git Raccoon's own first.
-    pub const ALL: [Family; 6] = [
+    pub const ALL: [Family; 7] = [
         Family::Raccoon,
+        Family::NightInk,
         Family::Classic,
         Family::Pastel,
         Family::Forest,
@@ -563,6 +565,7 @@ impl Family {
         match self {
             Family::Classic => "Classic",
             Family::Raccoon => "Raccoon",
+            Family::NightInk => "Night Ink",
             Family::Pastel => "Pastel",
             Family::Forest => "Forest",
             Family::Paper => "Paper",
@@ -594,6 +597,8 @@ impl Look {
             (Family::Classic, true) => &LIGHT,
             (Family::Raccoon, false) => &RACCOON,
             (Family::Raccoon, true) => &RACCOON_LIGHT,
+            (Family::NightInk, false) => &NIGHT_INK,
+            (Family::NightInk, true) => &NIGHT_INK_LIGHT,
             (Family::Pastel, false) => &PASTEL_DARK,
             (Family::Pastel, true) => &PASTEL,
             (Family::Forest, false) => &FOREST,
@@ -623,6 +628,19 @@ impl Look {
         )
     }
 }
+
+/// Night Ink: a theme made in the app's theme editor (built on Raccoon),
+/// kept as its own file and built in as it is.
+const NIGHT_INK_FILE: &str = include_str!("../assets/themes/night-ink.json");
+
+fn night_ink(light: bool) -> Palette {
+    crate::themes::CustomTheme::from_json(NIGHT_INK_FILE)
+        .map(|t| t.palette(light))
+        .unwrap_or(if light { RACCOON_LIGHT } else { RACCOON })
+}
+
+static NIGHT_INK: std::sync::LazyLock<Palette> = std::sync::LazyLock::new(|| night_ink(false));
+static NIGHT_INK_LIGHT: std::sync::LazyLock<Palette> = std::sync::LazyLock::new(|| night_ink(true));
 
 /// The colours in use: a built-in look's, or a custom theme's. Raccoon's
 /// dark ones to start with.

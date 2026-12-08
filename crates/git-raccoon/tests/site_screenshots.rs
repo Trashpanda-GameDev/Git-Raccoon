@@ -353,6 +353,7 @@ fn website_screenshots() {
     // Every look, dark and light.
     for (theme, name) in [
         (ThemeChoice::Raccoon, "raccoon"),
+        (ThemeChoice::NightInk, "night-ink"),
         (ThemeChoice::Classic, "classic"),
         (ThemeChoice::Pastel, "pastel"),
         (ThemeChoice::Forest, "forest"),

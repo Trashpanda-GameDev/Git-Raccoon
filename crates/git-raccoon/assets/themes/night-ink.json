@@ -1,0 +1,60 @@
+{
+  "name": "Night Ink",
+  "base": "Raccoon",
+  "dark": {
+    "background": "#1b1d29",
+    "panels": "#222433",
+    "hover": "#2a2d3f",
+    "selected": "#343850",
+    "borders": "#2d3043",
+    "text": "#d6d9e8",
+    "secondary_text": "#868ba4",
+    "accent": "#6b8cff",
+    "on_accent": "#ffffff",
+    "added": "#8bd49c",
+    "deleted": "#ff6b8b",
+    "modified": "#f5b56b",
+    "renamed": "#82aaff",
+    "danger": "#ff5c7a",
+    "lanes": [
+      "#82aaff",
+      "#c792ea",
+      "#7fdbca",
+      "#f78c6c",
+      "#ff6b8b",
+      "#ffcb6b",
+      "#8bd49c",
+      "#89ddff",
+      "#f07178",
+      "#b4a6ff"
+    ]
+  },
+  "light": {
+    "background": "#ffffff",
+    "panels": "#f3f3f5",
+    "hover": "#ebecf0",
+    "selected": "#e2e5ee",
+    "borders": "#e1e2e6",
+    "text": "#2b2d33",
+    "secondary_text": "#6c6f77",
+    "accent": "#2f6fd6",
+    "on_accent": "#ffffff",
+    "added": "#2f8a4a",
+    "deleted": "#cf3a4c",
+    "modified": "#b5651d",
+    "renamed": "#2f6fd6",
+    "danger": "#cf3a4c",
+    "lanes": [
+      "#2f6fd6",
+      "#8a3fc0",
+      "#1f8a9a",
+      "#d9480f",
+      "#c33a4f",
+      "#9a7a00",
+      "#2f8a4a",
+      "#2a7fbf",
+      "#b0405a",
+      "#6a5ac8"
+    ]
+  }
+}
