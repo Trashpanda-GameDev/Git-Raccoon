@@ -524,12 +524,15 @@ pub fn tools() -> Value {
         tool(
             "start_request",
             "Start a pull/merge request",
-            "Opens Git Raccoon's new pull/merge request view for the branch checked out, filled in with a title and description, for the person to check and open.",
+            "Opens Git Raccoon's new pull/merge request view for the branch checked out, filled in with a title, description, labels, reviewers and assignees, for the person to check and open.",
             json!({
                 "repository": repo,
                 "title": { "type": "string" },
                 "body": { "type": "string", "description": "The description, in Markdown." },
                 "target": { "type": "string", "description": "The branch it goes into (default: the project's default)." },
+                "labels": { "type": "array", "items": { "type": "string" }, "description": "Its labels, by name." },
+                "reviewers": { "type": "array", "items": { "type": "string" }, "description": "Who's asked to review it, by login." },
+                "assignees": { "type": "array", "items": { "type": "string" }, "description": "Who it's assigned to, by login." },
             }),
             &[],
             &read
@@ -732,6 +735,14 @@ pub fn tools() -> Value {
             }),
             &["body"],
             &change
+        ),
+        tool(
+            "set_request_labels",
+            "Set the open request's labels",
+            "Gives the pull/merge request open in Git Raccoon these labels, in place of the ones it has (get_request lists them: to add one, give them all). Asks the person first.",
+            json!({ "labels": { "type": "array", "items": { "type": "string" }, "description": "Every label it should have, by name; none to take them all off." } }),
+            &["labels"],
+            &remote
         ),
         tool(
             "resolve_thread",

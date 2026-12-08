@@ -60,6 +60,7 @@ pub struct Merging {
 pub enum Sent {
     Review,
     Resolve,
+    Labels,
     Merge,
     Apply,
     Update,
@@ -728,6 +729,7 @@ impl ForgeView {
             let done = match what {
                 Sent::Review => "Review sent.",
                 Sent::Resolve => "Thread updated.",
+                Sent::Labels => "Labels set.",
                 Sent::Merge => "Merged.",
                 Sent::Apply => "Applied: GitLab committed it to the branch (pull to get it here).",
                 Sent::Update => "It's being brought up to date: reload in a moment to see.",

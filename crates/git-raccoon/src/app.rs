@@ -4588,6 +4588,9 @@ fn request_action(
         Action::Resolve(thread, to) => {
             f.send(ctx, Sent::Resolve, move |s| s.resolve(n, &thread, to));
         }
+        Action::SetLabels(labels) => {
+            f.send(ctx, Sent::Labels, move |s| s.set_labels(n, &labels));
+        }
         Action::Merge(how) => {
             let Some((r, _)) = viewed else { return Ok(()) };
             f.send(ctx, Sent::Merge, move |s| s.merge(&r, &how));

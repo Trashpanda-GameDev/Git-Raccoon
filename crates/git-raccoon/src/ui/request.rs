@@ -56,6 +56,8 @@ pub enum Action {
         finish: Finish,
     },
     Resolve(String, bool),
+    /// Give the request these labels (in place of its own).
+    SetLabels(Vec<String>),
     Merge(Merge),
     /// Bring it up to date with its target, on the forge.
     UpdateBranch,
@@ -270,6 +272,16 @@ fn header(
                 state_pill(ui, r, o);
                 ui.label(RichText::new(&r.title).strong().size(16.0));
                 ui.label(RichText::new(kind.number(r.number)).size(16.0).color(theme::muted()));
+                // Its labels.
+                for l in &r.labels {
+                    egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, theme::border()))
+                        .corner_radius(8)
+                        .inner_margin(egui::Margin::symmetric(6, 1))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(l).size(11.5).color(theme::muted()));
+                        });
+                }
                 if loading {
                     ui.spinner();
                 }

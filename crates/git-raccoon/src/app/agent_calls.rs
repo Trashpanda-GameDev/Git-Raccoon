@@ -44,6 +44,8 @@ enum Act {
     },
     Draft(Draft),
     Resolve(String, bool),
+    /// The open request's labels, in place of its own.
+    Labels(Vec<String>),
 }
 
 /// What an agent asked of a search.
@@ -101,6 +103,20 @@ fn pretty(value: &Value) -> String {
 
 /// A revision or path given by an agent, refused if Git could take it for
 /// an option.
+/// A list of names an agent gave (`["a", "b"]`, or one name as text).
+fn strings(args: &Value, key: &str) -> Vec<String> {
+    match &args[key] {
+        Value::Array(items) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect(),
+        Value::String(one) if !one.trim().is_empty() => vec![one.trim().to_string()],
+        _ => Vec::new(),
+    }
+}
+
 fn plain(what: &str, value: &str) -> Result<(), String> {
     if value.starts_with('-') {
         Err(format!(
@@ -452,6 +468,7 @@ impl App {
                         "from": r.source,
                         "into": r.target,
                         "draft": r.draft,
+                        "labels": r.labels,
                         "review": format!("{:?}", r.review),
                         "url": r.url,
                     }))
@@ -533,6 +550,7 @@ impl App {
             "author": r.author,
             "state": format!("{:?}", o.state),
             "draft": r.draft,
+            "labels": r.labels,
             "from": r.source,
             "into": r.target,
             "url": r.url,
@@ -653,6 +671,18 @@ impl App {
         }
         if let Some(target) = call.str("target") {
             form.target = target;
+        }
+        // Who reviews it, who it's assigned to, and its labels: filled in
+        // too, for the person to check with the rest.
+        for (key, list) in [
+            ("labels", &mut form.labels),
+            ("reviewers", &mut form.reviewers),
+            ("assignees", &mut form.assignees),
+        ] {
+            let given = strings(&call.args, key);
+            if !given.is_empty() {
+                *list = given;
+            }
         }
         let what = format!("{} into {}", form.source, form.target);
         self.new_request = Some(form);
@@ -1168,6 +1198,33 @@ impl App {
                     Act::Resolve(t.id.clone(), to),
                 )
             }
+            "set_request_labels" => {
+                let labels = strings(&call.args, "labels");
+                let f = repo
+                    .forge
+                    .as_ref()
+                    .ok_or("No pull/merge request is open.")?;
+                let (r, _) = f
+                    .viewed()
+                    .ok_or("No pull/merge request is open (or it's still loading).")?;
+                let number = f.project.kind.number(r.number);
+                let was = if r.labels.is_empty() {
+                    "none".to_string()
+                } else {
+                    r.labels.join(", ")
+                };
+                let now = if labels.is_empty() {
+                    "none".to_string()
+                } else {
+                    labels.join(", ")
+                };
+                (
+                    format!("set the labels of {number}"),
+                    vec![format!("  now: {was}"), format!("  to:  {now}")],
+                    false,
+                    Act::Labels(labels),
+                )
+            }
             other => return Err(format!("Git Raccoon has no tool {other}.")),
         })
     }
@@ -1249,6 +1306,23 @@ impl App {
                     Ok(()) => {
                         call.ok("Added to the drafts: the person sends it with their review.")
                     }
+                    Err(e) => call.fail(e),
+                }
+            }
+            Act::Labels(labels) => {
+                let action = crate::ui::request::Action::SetLabels(labels);
+                match super::request_action(
+                    repo,
+                    &mut self.settings.review_drafts,
+                    ctx,
+                    action,
+                    pull,
+                ) {
+                    Ok(()) => self.agent_waiting.push(Waiting {
+                        call,
+                        until: Until::Forge(path),
+                        done: "Labels set.".into(),
+                    }),
                     Err(e) => call.fail(e),
                 }
             }

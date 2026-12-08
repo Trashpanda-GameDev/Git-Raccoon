@@ -274,6 +274,8 @@ pub struct Request {
     /// Seconds since the Unix epoch.
     pub created: i64,
     pub comments: u64,
+    /// Its labels' names.
+    pub labels: Vec<String>,
     /// Filled in by [`details`]: who reviewed it, and how its checks went.
     pub reviews: Vec<(String, Review)>,
     pub review: Review,
@@ -524,6 +526,14 @@ impl Session {
         match self.project.kind {
             Kind::GitHub => github::resolve(self, thread, resolved),
             Kind::GitLab => gitlab::resolve(self, number, thread, resolved),
+        }
+    }
+
+    /// Gives a request these labels (in place of the ones it has).
+    pub fn set_labels(&self, number: u64, labels: &[String]) -> Result<(), String> {
+        match self.project.kind {
+            Kind::GitHub => github::set_labels(self, number, labels),
+            Kind::GitLab => gitlab::set_labels(self, number, labels),
         }
     }
 

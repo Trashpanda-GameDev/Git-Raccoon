@@ -65,6 +65,14 @@ fn request(v: &Value) -> Request {
         body: text(v, "description"),
         created: timestamp(v["created_at"].as_str().unwrap_or_default()),
         comments: v["user_notes_count"].as_u64().unwrap_or(0),
+        labels: v["labels"]
+            .as_array()
+            .map(|l| {
+                l.iter()
+                    .filter_map(|l| l.as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
         reviews: Vec::new(),
         review: Review::None,
         checks: Checks::default(),
@@ -755,6 +763,17 @@ pub fn resolve(s: &Session, number: u64, thread: &str, resolved: bool) -> Result
     Ok(())
 }
 
+/// Replaces a merge request's labels.
+pub fn set_labels(s: &Session, number: u64, labels: &[String]) -> Result<(), String> {
+    http::put(
+        FORGE,
+        &format!("{}/merge_requests/{number}", api(s)),
+        &Auth::Bearer(&s.token),
+        &json!({ "labels": labels.join(",") }),
+    )?;
+    Ok(())
+}
+
 pub fn merge(s: &Session, r: &Request, how: &Merge) -> Result<(), String> {
     let squash = how.method == Method::Squash;
     let mut body = json!({
@@ -892,7 +911,7 @@ mod tests {
     const MR: &str = r#"{"iid": 12, "title": "Draft: Pipeline cache", "author": {"username": "ada"},
         "source_branch": "cache", "target_branch": "main", "source_project_id": 5,
         "target_project_id": 5, "draft": true, "web_url": "https://git.example.com/team/sub/app/-/merge_requests/12",
-        "description": "Caches.", "created_at": "2026-11-01T00:00:00Z", "user_notes_count": 3,
+        "description": "Caches.", "created_at": "2026-11-01T00:00:00Z", "user_notes_count": 3, "labels": ["perf"],
         "head_pipeline": {"status": "running"}}"#;
 
     #[test]
@@ -1250,5 +1269,22 @@ mod tests {
                 "its approvals (GitLab had a problem on its side (500), for …/merge_requests/12/approvals)"
             ]
         );
+    }
+
+    #[test]
+    fn sets_a_requests_labels() {
+        let (base, seen) = mock::serve(vec![(200, MR.into())]);
+        session(&base)
+            .set_labels(12, &["perf".to_string(), "ui".to_string()])
+            .unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen[0].0,
+            "PUT /api/v4/projects/team%2Fsub%2Fapp/merge_requests/12"
+        );
+        assert!(seen[0].2.contains(r#""labels":"perf,ui""#), "{}", seen[0].2);
+        // Labels come back with a request.
+        let r = super::request(&serde_json::from_str(MR).unwrap());
+        assert_eq!(r.labels, ["perf"]);
     }
 }

@@ -39,6 +39,14 @@ fn request(v: &Value) -> Request {
         body: text(v, "body"),
         created: timestamp(v["created_at"].as_str().unwrap_or_default()),
         comments: v["comments"].as_u64().unwrap_or(0) + v["review_comments"].as_u64().unwrap_or(0),
+        labels: v["labels"]
+            .as_array()
+            .map(|l| {
+                l.iter()
+                    .filter_map(|l| l["name"].as_str().map(String::from))
+                    .collect()
+            })
+            .unwrap_or_default(),
         reviews: Vec::new(),
         review: Review::None,
         checks: Checks::default(),
@@ -912,6 +920,18 @@ pub fn resolve(s: &Session, thread: &str, resolved: bool) -> Result<(), String> 
     Ok(())
 }
 
+/// Replaces a pull request's labels (through its issue, as GitHub keeps
+/// them there).
+pub fn set_labels(s: &Session, number: u64, labels: &[String]) -> Result<(), String> {
+    http::put(
+        FORGE,
+        &format!("{}/issues/{number}/labels", api(s)),
+        &Auth::Bearer(&s.token),
+        &json!({ "labels": labels }),
+    )?;
+    Ok(())
+}
+
 pub fn merge(s: &Session, r: &Request, how: &Merge) -> Result<(), String> {
     let (title, message) = how
         .message
@@ -1563,6 +1583,24 @@ mod tests {
         assert_eq!(
             seen[2].0,
             "DELETE /api/v3/repos/rocky/stash-box/issues/comments/5"
+        );
+    }
+
+    #[test]
+    fn sets_a_requests_labels() {
+        let (base, seen) = mock::serve(vec![(200, "[]".into())]);
+        session(&base)
+            .set_labels(7, &["bug".to_string(), "ui".to_string()])
+            .unwrap();
+        let seen = seen.lock().unwrap();
+        assert_eq!(
+            seen[0].0,
+            "PUT /api/v3/repos/rocky/stash-box/issues/7/labels"
+        );
+        assert!(
+            seen[0].2.contains(r#""labels":["bug","ui"]"#),
+            "{}",
+            seen[0].2
         );
     }
 }
