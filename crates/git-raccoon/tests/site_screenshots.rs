@@ -368,6 +368,81 @@ fn website_screenshots() {
         }
     }
 
+    // The solo view: only feature/expiry (and its remote), with main's
+    // newer commits left out.
+    let mut h = harness(ThemeChoice::Raccoon, ThemeMode::Dark);
+    open(&mut h, &demo.dir);
+    h.state_mut()
+        .repo_mut()
+        .unwrap()
+        .solo_act(git_raccoon::repo_view::SoloAct::Only(
+            "feature/expiry".into(),
+        ));
+    let start = Instant::now();
+    while h.state().repo().unwrap().history.solo.is_empty() {
+        assert!(start.elapsed() < Duration::from_secs(20), "no solo view");
+        h.step();
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    settle(&mut h);
+    shot(&mut h, "solo");
+    drop(h);
+
+    // The built-in terminal, under the graph, with a neutral prompt.
+    #[cfg(unix)]
+    {
+        let mut h = harness_with(Settings {
+            no_update_checks: true,
+            sidebar_hidden: vec!["requests".into(), "issues".into()],
+            terminal_shell: "bash --norc --noprofile".into(),
+            ..Settings::default()
+        });
+        open(&mut h, &demo.dir);
+        press(&mut h, egui::Modifiers::COMMAND, Key::Backtick);
+        settle(&mut h);
+        let screen = |h: &Harness<'_, App>| {
+            h.state()
+                .repo()
+                .and_then(|r| r.terminals.list.get(r.terminals.active))
+                .map(|(_, t)| t.screen_text())
+                .unwrap_or_default()
+        };
+        let run = |h: &mut Harness<'_, App>, line: &str, until: &str| {
+            h.event(egui::Event::Text(line.into()));
+            h.event(egui::Event::Key {
+                key: Key::Enter,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: egui::Modifiers::NONE,
+            });
+            let start = Instant::now();
+            while !screen(h).contains(until) {
+                assert!(
+                    start.elapsed() < Duration::from_secs(20),
+                    "no {until:?} in the terminal: {}",
+                    screen(h)
+                );
+                h.step();
+                std::thread::sleep(Duration::from_millis(30));
+            }
+        };
+        run(
+            &mut h,
+            r"PS1='\[\e[32m\]stash-box\[\e[0m\] (main) $ '; export GIT_PAGER=cat; clear; echo ready",
+            "ready",
+        );
+        run(&mut h, "clear; git status -sb", "## main");
+        run(
+            &mut h,
+            "git log --oneline --graph --decorate -10",
+            "Merge branch 'feature/persistence'",
+        );
+        settle(&mut h);
+        shot(&mut h, "terminal");
+        drop(h);
+    }
+
     // Working changes, back in the Raccoon theme: stage some lines of an edit.
     let mut h = harness(ThemeChoice::Raccoon, ThemeMode::Dark);
     open(&mut h, &demo.dir);

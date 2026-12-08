@@ -572,10 +572,12 @@ Git Raccoon has a terminal of its own, along the bottom under the graph. **Ctrl+
 
 | Section | What's there |
 | --- | --- |
-| **Appearance** | Light, dark or match system; the look; interface size (90–150%); how the graph's lines bend; the sidebar's sections. |
-| **Git** | How Pull and Fetch behave; how often to fetch in the background; diff and file list defaults. |
+| **Appearance** | Light, dark or match system; the look; interface size (90–150% here, 50–200% with Ctrl+plus and Ctrl+minus); how the graph's lines bend; the sidebar's sections. |
+| **Git** | How Pull and Fetch behave; how often to fetch in the background; whether pushing sends your tags too; diff and file list defaults. |
+| **Profiles** | Who you commit as, and which accounts push, pull and show requests, for each profile ([Profiles](#profiles)). |
 | **Accounts** | Your GitHub and GitLab accounts. |
 | **SSH** | Your SSH keys, the agent, trusted hosts, and setting it all up ([SSH](#ssh)). |
+| **Agents** | Letting AI agents connect over MCP, and setting them up ([AI agents](#ai-agents)). |
 | **Tools** | The merge tool, diff tool and editor; tools for some files; the terminal (built in, the system's, or your own) and its shell; and where new clones go. |
 | **Updates and privacy** | Automatic updates, **Check for updates now**, and clearing recent repositories. |
 | **About** | The version, what's new, feedback, and licenses. |

@@ -59,6 +59,7 @@
   </svg>
 
   <div class="wrap">
+    <a class="release-pill" href="https://github.com/Trashpanda-GameDev/Git-Raccoon/releases/latest"><strong>1.0 is here</strong> <span>See what's new</span></a>
     <h1>Git, <span class="accent">at the speed of thought</span>.</h1>
     <p class="lede">Git Raccoon is a native Git client written in Rust. It opens a million-commit repository in about three seconds, and never makes you wait for a frame. See your whole history as a graph; commit, branch, merge, rebase, sync and handle pull requests with buttons, menus and drag and drop. Free, open source, and careful with your work.</p>
     <div class="actions">
@@ -83,7 +84,7 @@
     <div class="stats">
       <div class="stat"><strong>~3 s</strong><span>to open a repository of 1,000,000 commits</span></div>
       <div class="stat"><strong>&lt;10 ms</strong><span>per frame while you scroll and jump through all of it</span></div>
-      <div class="stat"><strong>&lt;25 MB</strong><span>to download, on Windows, macOS or Linux</span></div>
+      <div class="stat"><strong>&lt;30 MB</strong><span>to download, on Windows, macOS or Linux</span></div>
       <div class="stat"><strong>Native</strong><span>no Electron, no web view: drawn by your graphics card</span></div>
     </div>
   </div>
@@ -103,11 +104,23 @@
             <li>Smooth on repositories with a million commits</li>
             <li>Search by message, author, SHA or file</li>
             <li>A sidebar you arrange: resize, collapse or hide its sections</li>
-            <li>Show only a branch, a few side by side, or the one checked out; hide the rest</li>
             <li>Columns you can reorder and resize, and curved or rounded lines</li>
           </ul>
         </div>
         <figure><a href="screenshots/history.png"><img src="screenshots/history.png" width="2560" height="1600" loading="lazy" alt="The commit graph with branches, tags and a remote branch."></a></figure>
+      </div>
+
+      <div class="feature" style="--lane: var(--lane-4)">
+        <div class="feature-text">
+          <h3>Just the branch you're on</h3>
+          <p>Right-click a branch and choose <em>Show only this branch</em>: the graph narrows to it, here and on its remote, all the way back, with nothing newer from anywhere else in the way.</p>
+          <ul>
+            <li>A few branches side by side, or the default branch back in with one click</li>
+            <li><em>Current branch only</em> follows whatever you check out</li>
+            <li>Or the other way round: hide the branches you never look at</li>
+          </ul>
+        </div>
+        <figure><a href="screenshots/solo.png"><img src="screenshots/solo.png" width="2560" height="1600" loading="lazy" alt="The graph showing only the feature/expiry branch, with a bar above it saying 10 of 15 commits are shown."></a></figure>
       </div>
 
       <div class="feature" style="--lane: var(--lane-2)">
@@ -184,11 +197,36 @@
           <p>Press <span class="kbd">Ctrl</span>+<span class="kbd">K</span> and type a few letters to run any action, or to check out, merge, rebase onto or jump to any branch.</p>
           <ul>
             <li>Shortcuts for everyday work: fetch, pull, push, stash</li>
-            <li>A terminal built in, under the graph, in the repository: <span class="kbd">Ctrl</span>+<span class="kbd">`</span></li>
             <li>Each repository in its own tab</li>
           </ul>
         </div>
         <figure><a href="screenshots/palette.png"><img src="screenshots/palette.png" width="2560" height="1600" loading="lazy" alt="The command palette, finding branches to check out."></a></figure>
+      </div>
+
+      <div class="feature" style="--lane: var(--lane-3)">
+        <div class="feature-text">
+          <h3>A terminal, built in</h3>
+          <p>Press <span class="kbd">Ctrl</span>+<span class="kbd">`</span> for a real terminal under the graph, in the repository's folder, for the commands there's no button for and your project's own tools.</p>
+          <ul>
+            <li>It commits as your profile and signs in with your accounts, as the app does</li>
+            <li>Click a commit's SHA to show it in the graph, or <code>file:line</code> to open it in your editor</li>
+            <li>When an operation fails, run its Git command here and see everything Git says</li>
+          </ul>
+        </div>
+        <figure><a href="screenshots/terminal.png"><img src="screenshots/terminal.png" width="2560" height="1600" loading="lazy" alt="The built-in terminal under the graph, showing git log --graph for the repository."></a></figure>
+      </div>
+
+      <div class="feature" style="--lane: var(--lane-5)">
+        <div class="feature-text">
+          <h3>Find the commit that broke it</h3>
+          <p>Say where it's broken and where it last worked. Git Raccoon checks out the commits in between, halving the range each time, while you answer "works" or "broken", or a test command answers for you.</p>
+          <ul>
+            <li>The answer with its message, author, files and the request it came in</li>
+            <li>Revert it, branch from it, or copy a summary for the issue</li>
+            <li>You're back where you started, with your changes, when it's done</li>
+          </ul>
+        </div>
+        <figure><a href="screenshots/bisect.png"><img src="screenshots/bisect.png" width="2560" height="1600" loading="lazy" alt="Finding which commit broke something: the commits still in question marked in the graph, with the one being tested and buttons to answer."></a></figure>
       </div>
 
       <div class="feature" style="--lane: var(--lane-1)">
@@ -220,7 +258,7 @@
       <div class="card" style="--lane: var(--lane-1)"><h4><span class="dot"></span>Knows before it conflicts</h4><p>Merging, rebasing or pulling tells you beforehand which files would conflict, worked out without touching your files.</p></div>
       <div class="card" style="--lane: var(--lane-2)"><h4><span class="dot"></span>Works with AI agents, if you want</h4><p>Off unless you turn it on. Claude Code, Cursor and others connect over MCP: they read freely, ask before changing anything, and can propose how to resolve a conflict for you to accept.</p></div>
       <div class="card" style="--lane: var(--lane-3)"><h4><span class="dot"></span>Profiles for work and personal</h4><p>Switch who you commit as, and which GitHub or GitLab accounts push and pull, from one menu. Warned before you commit to someone's own repository as the wrong you.</p></div>
-      <div class="card" style="--lane: var(--lane-5)"><h4><span class="dot"></span>Finds which commit broke something</h4><p>Say where it's broken and where it last worked: Git Raccoon checks out the commits in between, halving the range each time, while you answer "works" or "broken", or a test command answers for you.</p></div>
+      <div class="card" style="--lane: var(--lane-5)"><h4><span class="dot"></span>Works with your tools</h4><p>Your merge tool, diff tool and editor, found on this computer (KDiff3, Beyond Compare, Meld, VS Code, JetBrains' IDEs and more), or a command of your own.</p></div>
       <div class="card" style="--lane: var(--lane-6)"><h4><span class="dot"></span>Private by default</h4><p>No account needed, no tracking. Crash reports stay on your computer unless you choose to post one.</p></div>
     </div>
   </div>
@@ -260,10 +298,12 @@
 
 <section class="next" aria-labelledby="next-title">
   <div class="wrap">
-    <h2 class="section-title" id="next-title">Coming next</h2>
-    <p class="section-lede">What's being shaped next. Follow along on the <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/blob/main/ROADMAP.md">roadmap</a>.</p>
+    <h2 class="section-title" id="next-title">After 1.0</h2>
+    <p class="section-lede">1.0 is where everything on the first roadmap came together, not where it stops. Follow along on the <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/blob/main/ROADMAP.md">roadmap</a>, and say what you'd like next with the app's feedback button or on <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/issues">GitHub</a>.</p>
     <div class="grid">
-      <div class="card" style="--lane: var(--lane-4)"><h4><span class="dot"></span>More ideas</h4><p>Commit message suggestions, signing commits per profile, and more: the ideas still being shaped are on the roadmap.</p><p class="card-link"><a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/blob/main/ROADMAP.md#later-ideas-not-commitments">See the ideas</a></p></div>
+      <div class="card" style="--lane: var(--lane-4)"><h4><span class="dot"></span>Commit message suggestions</h4><p>A first draft of the message, from what's staged, for you to edit.</p></div>
+      <div class="card" style="--lane: var(--lane-2)"><h4><span class="dot"></span>Workspaces</h4><p>Related repositories grouped together, opened and fetched as one.</p></div>
+      <div class="card" style="--lane: var(--lane-3)"><h4><span class="dot"></span>And the small things</h4><p>Editing a request's title, labels and reviewers in the app, renaming terminals, and the ideas you send in.</p><p class="card-link"><a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/blob/main/ROADMAP.md#later-ideas-not-commitments">See the ideas</a></p></div>
     </div>
   </div>
 </section>
@@ -304,6 +344,7 @@
     <div class="links">
       <a href="guide.html">Guide</a>
       <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon">Source code</a>
+      <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/blob/main/CHANGELOG.md">What's new</a>
       <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/releases">Releases</a>
       <a href="https://github.com/Trashpanda-GameDev/Git-Raccoon/issues">Report a problem</a>
     </div>

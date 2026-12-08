@@ -130,6 +130,28 @@ a:hover { text-decoration: underline; }
   mask-image: linear-gradient(to bottom, black 0%, transparent 75%);
 }
 
+.release-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 auto 22px;
+  padding: 5px 6px 5px 14px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-raised);
+  color: var(--text);
+  font-size: 14px;
+  text-decoration: none;
+}
+.release-pill strong { color: var(--accent-text); font-weight: 600; }
+.release-pill span {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--muted);
+}
+.release-pill:hover span { color: var(--text); }
+
 .hero h1 {
   font-size: clamp(36px, 6vw, 64px);
   line-height: 1.08;
@@ -312,11 +334,16 @@ section + section { border-top: 1px solid var(--border); }
 .mode-switch button[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
 
 .themes {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: 20px;
 }
-.themes figure { margin: 0; }
+/* Four to a row, the last row centred (seven looks: four, then three). */
+.themes figure { margin: 0; flex: 0 1 calc((100% - 60px) / 4); min-width: 0; }
+@media (max-width: 1000px) {
+  .themes figure { flex-basis: calc((100% - 40px) / 3); }
+}
 .themes img {
   border-radius: 8px;
   border: 1px solid var(--border);
@@ -327,7 +354,7 @@ section + section { border-top: 1px solid var(--border); }
 .themes figcaption { text-align: center; margin-top: 10px; color: var(--muted); font-size: 15px; }
 
 @media (max-width: 760px) {
-  .themes { grid-template-columns: repeat(2, 1fr); }
+  .themes figure { flex-basis: calc((100% - 20px) / 2); }
 }
 
 /* Downloads */
