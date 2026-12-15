@@ -684,10 +684,32 @@ impl App {
                 *list = given;
             }
         }
+        // Its boxes: a draft, and (GitLab) what happens when it's merged.
+        if let Some(draft) = call.bool("draft") {
+            form.draft = draft;
+        }
+        let mut notes = String::new();
+        let gitlab = form.kind == crate::forge::Kind::GitLab;
+        for (key, what, value) in [
+            (
+                "delete_branch",
+                "deleting its branch",
+                &mut form.remove_source,
+            ),
+            ("squash", "squashing its commits", &mut form.squash),
+        ] {
+            match call.bool(key) {
+                Some(set) if gitlab => *value = set,
+                Some(true) => notes.push_str(&format!(
+                    " GitHub doesn't take {what} when it's opened: that's chosen when it's merged."
+                )),
+                _ => {}
+            }
+        }
         let what = format!("{} into {}", form.source, form.target);
         self.new_request = Some(form);
         call.ok(format!(
-            "Git Raccoon shows the new request ({what}) for the person to check and open."
+            "Git Raccoon shows the new request ({what}) for the person to check and open.{notes}"
         ));
     }
 

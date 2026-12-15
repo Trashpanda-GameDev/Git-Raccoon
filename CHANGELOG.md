@@ -3,6 +3,10 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 1.0.2
+
+- **Agents tick a new request's boxes too** (#137): *start_request* can make it a draft, and on GitLab delete its branch and squash its commits when it's merged, as the boxes under the description do.
+
 ## 1.0.1
 
 - **Agents can set labels on pull/merge requests** (#136): *start_request* fills in labels, reviewers and assignees too, and *set_request_labels* gives the open request its labels (asking you first, showing what they are now and what they'd be). A request's labels show in its header, and agents read them in *get_request*.

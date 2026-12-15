@@ -4692,6 +4692,21 @@ fn shows_merge_requests_and_issues_from_a_self_managed_gitlab() {
     screenshot(&mut h, "79-request-from-branch");
     h.get_by_label("Cancel").click();
     h.run_ok();
+    // An agent fills in the boxes too: a draft, and what happens when
+    // it's merged (#137).
+    let (done, error) = agent.call(
+        &mut h,
+        "start_request",
+        serde_json::json!({ "title": "Faster start", "draft": true, "delete_branch": true, "squash": true }),
+    );
+    assert!(!error, "{done}");
+    let form = h.state().new_request_form().unwrap();
+    assert_eq!(
+        (form.draft, form.remove_source, form.squash),
+        (true, true, true)
+    );
+    h.get_by_label("Cancel").click();
+    h.run_ok();
     // One with something new: its commits and the files it changes.
     h.get_by_label("toolbar-glitch").click_secondary();
     h.run_ok();

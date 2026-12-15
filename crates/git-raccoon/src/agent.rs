@@ -524,7 +524,7 @@ pub fn tools() -> Value {
         tool(
             "start_request",
             "Start a pull/merge request",
-            "Opens Git Raccoon's new pull/merge request view for the branch checked out, filled in with a title, description, labels, reviewers and assignees, for the person to check and open.",
+            "Opens Git Raccoon's new pull/merge request view for the branch checked out, filled in with a title, description, labels, reviewers and assignees, whether it's a draft, and (GitLab) whether its branch is deleted and its commits squashed when it's merged, for the person to check and open.",
             json!({
                 "repository": repo,
                 "title": { "type": "string" },
@@ -533,6 +533,9 @@ pub fn tools() -> Value {
                 "labels": { "type": "array", "items": { "type": "string" }, "description": "Its labels, by name." },
                 "reviewers": { "type": "array", "items": { "type": "string" }, "description": "Who's asked to review it, by login." },
                 "assignees": { "type": "array", "items": { "type": "string" }, "description": "Who it's assigned to, by login." },
+                "draft": { "type": "boolean", "description": "Open it as a draft (not ready for review yet)." },
+                "delete_branch": { "type": "boolean", "description": "GitLab: delete its branch when it's merged." },
+                "squash": { "type": "boolean", "description": "GitLab: squash its commits when it's merged." },
             }),
             &[],
             &read
