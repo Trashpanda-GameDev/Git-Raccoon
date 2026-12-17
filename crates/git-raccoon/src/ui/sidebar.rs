@@ -163,12 +163,26 @@ fn row(
         );
     }
 
-    // Badges from the right edge, in at most half the row, always leaving
-    // the name some room: a long one (a worktree's branch) is cut short
-    // with "…", and short ones (gone, ↑2) keep their width.
+    let font = if current {
+        egui::FontId::new(13.0, egui::FontFamily::Proportional)
+    } else {
+        theme::body(13.0)
+    };
+    // Badges from the right edge, in the room the name leaves: the name
+    // keeps what it needs, but no more than half the row (or `NAME_ROOM`)
+    // when they don't both fit. Then a long badge (a worktree's branch) is
+    // cut short with "…", and short ones (gone, ↑2) keep their width.
     let mut right = rect.right() - 10.0;
     let room = right - (x + 20.0);
-    let budget = (room - NAME_ROOM).min(room / 2.0).max(0.0);
+    // The checked-out branch's name is a pill, with a tick (and a cloud).
+    let pill = if head.is_some() { 40.0 } else { 0.0 };
+    let name = painter
+        .layout_no_wrap(text.to_owned(), font.clone(), colour)
+        .size()
+        .x
+        + pill
+        + 8.0;
+    let budget = (room - name.min((room / 2.0).max(NAME_ROOM))).max(0.0);
     let natural: Vec<f32> = badges
         .iter()
         .map(|b| {
@@ -193,11 +207,6 @@ fn row(
         );
         right = r.left() - 4.0;
     }
-    let font = if current {
-        egui::FontId::new(13.0, egui::FontFamily::Proportional)
-    } else {
-        theme::body(13.0)
-    };
     if let Some(on_remote) = head {
         let mut label = format!("{} {text}", icon::CHECK);
         if on_remote {

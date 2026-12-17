@@ -3,6 +3,10 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 1.0.5
+
+- **Sidebar tags use the room there is**: a worktree's branch was cut short with "…" even beside a short name. Now a row's name keeps just what it needs, and its tags take the rest; they're only cut short when the two don't fit together.
+
 ## 1.0.4
 
 - **New requests are kept until they're opened** (#138): one for each branch, so you can work on several pull/merge requests, close one and pick it up later, even after a restart. **Close** (or Esc) keeps it; **Discard…** throws it away, after asking. Kept ones are under **Not opened yet** at the top of the sidebar's requests, their branches marked ✎, and a branch's menu offers *Continue the merge request…*. It says when a request is already open from the branch, and when the branch is gone.
