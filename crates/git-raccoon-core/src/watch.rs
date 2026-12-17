@@ -195,6 +195,17 @@ mod tests {
         }
     }
 
+    /// Lets the changes made before watching arrive and drops them: macOS
+    /// can still report the setting up (the first commit) a moment after
+    /// the watching starts. Waits until it's been quiet for a while (at
+    /// most a few seconds).
+    fn settle(rx: &Receiver<Changes>) {
+        let until = std::time::Instant::now() + Duration::from_secs(5);
+        while std::time::Instant::now() < until
+            && rx.recv_timeout(Duration::from_millis(800)).is_ok()
+        {}
+    }
+
     fn quiet(rx: &Receiver<Changes>, what: &str) {
         if let Ok(c) = rx.recv_timeout(Duration::from_millis(800)) {
             panic!("{what} was reported: {c:?}");
@@ -231,6 +242,7 @@ mod tests {
         })
         .unwrap();
         assert!(watcher.watches_working_tree());
+        settle(&rx);
 
         // The app reads refs, history and status on every refresh; that must not loop.
         crate::refs::load_refs(t.path()).unwrap();
