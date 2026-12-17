@@ -163,10 +163,24 @@ fn row(
         );
     }
 
-    // Badges from the right edge.
+    // Badges from the right edge, in at most half the row, always leaving
+    // the name some room: a long one (a worktree's branch) is cut short
+    // with "…", and short ones (gone, ↑2) keep their width.
     let mut right = rect.right() - 10.0;
-    for b in badges.iter().rev() {
-        let galley = painter.layout_no_wrap(b.text.clone(), theme::body(11.0), b.colour);
+    let room = right - (x + 20.0);
+    let budget = (room - NAME_ROOM).min(room / 2.0).max(0.0);
+    let natural: Vec<f32> = badges
+        .iter()
+        .map(|b| {
+            painter
+                .layout_no_wrap(b.text.clone(), theme::body(11.0), b.colour)
+                .size()
+                .x
+        })
+        .collect();
+    let widths = badge_widths(&natural, budget);
+    for (b, text_width) in badges.iter().zip(widths).rev() {
+        let galley = widgets::elided(painter, &b.text, theme::body(11.0), b.colour, text_width);
         let r = Rect::from_min_max(
             Pos2::new(right - galley.size().x - 10.0, rect.center().y - 8.0),
             Pos2::new(right, rect.center().y + 8.0),
@@ -209,6 +223,40 @@ fn row(
         response.clone().on_hover_text(tooltip);
     }
     response
+}
+
+/// The least room a row's name keeps beside its badges.
+const NAME_ROOM: f32 = 80.0;
+/// What a badge takes besides its text: its padding, and the gap after it.
+const BADGE_CHROME: f32 = 14.0;
+/// The least a badge's text is cut down to (a letter or two and "…").
+const BADGE_MIN: f32 = 18.0;
+
+/// How wide each badge's text may be, given their natural widths and the
+/// room for them all: the narrow ones keep theirs, and the widest share
+/// what's left equally (each at least `BADGE_MIN`).
+fn badge_widths(natural: &[f32], budget: f32) -> Vec<f32> {
+    let total: f32 = natural.iter().map(|w| w + BADGE_CHROME).sum();
+    if total <= budget {
+        return natural.to_vec();
+    }
+    // The cap on a badge's text that makes them all fit.
+    let mut sorted = natural.to_vec();
+    sorted.sort_by(f32::total_cmp);
+    let mut left = budget;
+    let mut cap = BADGE_MIN;
+    for (i, w) in sorted.iter().enumerate() {
+        #[expect(clippy::cast_precision_loss, reason = "a few badges")]
+        let rest = (sorted.len() - i) as f32;
+        let share = left / rest - BADGE_CHROME;
+        if *w <= share {
+            left -= w + BADGE_CHROME;
+        } else {
+            cap = share.max(BADGE_MIN);
+            break;
+        }
+    }
+    natural.iter().map(|w| w.min(cap)).collect()
 }
 
 fn folder_row(
@@ -2406,8 +2454,9 @@ pub fn show(
                             });
                         }
                         let tip = format!(
-                            "{}{}",
+                            "{}\n{}{}",
                             w.path,
+                            w.branch.as_deref().unwrap_or("Detached HEAD"),
                             if w.current { "\nThis worktree" } else { "" }
                         );
                         let glyph = if w.current {
@@ -2560,6 +2609,22 @@ pub fn show(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn long_badges_give_way_to_the_name() {
+        // Room for them all: as they are.
+        assert_eq!(badge_widths(&[40.0, 20.0], 200.0), vec![40.0, 20.0]);
+        // A long branch beside a short "missing": the short one keeps its
+        // width, the long one takes what's left.
+        let w = badge_widths(&[300.0, 40.0], 120.0);
+        assert_eq!(w[1], 40.0);
+        assert!(
+            (w[0] + w[1] + 2.0 * BADGE_CHROME - 120.0).abs() < 0.01,
+            "{w:?}"
+        );
+        // No room at all: cut to the least.
+        assert_eq!(badge_widths(&[300.0], 0.0), vec![BADGE_MIN]);
+    }
 
     fn shape(nodes: &[Node<'_, String>]) -> Vec<String> {
         nodes
