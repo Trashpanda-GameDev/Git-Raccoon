@@ -66,8 +66,6 @@ pub struct App {
     applied: Option<(theme::Palette, f32)>,
     /// The title bar's colours need setting (the look changed).
     title_bar_stale: bool,
-    /// Windows: its taskbar button kept on the screen the window is on.
-    taskbar: crate::taskbar::Taskbar,
     /// A menu was open when the last frame was drawn (Esc then only closes it).
     menu_was_open: bool,
     updater: crate::updates::Updater,
@@ -274,7 +272,6 @@ impl App {
             settings_open: false,
             applied: None,
             title_bar_stale: true,
-            taskbar: crate::taskbar::Taskbar::default(),
             menu_was_open: false,
             updater: crate::updates::Updater::new(),
             restart_to_update: false,
@@ -3701,7 +3698,6 @@ impl App {
         if std::mem::take(&mut self.title_bar_stale) {
             crate::title_bar::colour(frame, theme::bg(), theme::text(), theme::border());
         }
-        self.taskbar.follow(ui.ctx(), frame);
         // Restarting into an update ends the process at once: save first.
         if std::mem::take(&mut self.restart_to_update) {
             if let Some(storage) = frame.storage_mut() {

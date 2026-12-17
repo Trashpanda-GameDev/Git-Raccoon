@@ -5,6 +5,7 @@ release page). Newest first; a version's heading is just its number.
 
 ## 1.0.5
 
+- **The taskbar button stays with the window, for real** (Windows): on some setups (seen on Windows 11 26H2 with two screens scaled differently, buttons shown on the taskbar where the window is open), Git Raccoon's button was always on the screen the window had just left, even while dragging it. The cause was the way Windows was asked to scale the app on each screen ("per-monitor, version 2"); Git Raccoon now uses version 1, which still scales sharply on each screen and keeps the button where the window is. 1.0.4's workaround, which put the button back after a move, is gone.
 - **Show in Explorer** (Finder on macOS, the file manager on Linux): right-click a file in the changes or a commit's files, or a folder of the changes, to see it where it is on disk, selected.
 - **Sidebar tags use the room there is**: a worktree's branch was cut short with "…" even beside a short name. Now a row's name keeps just what it needs, and its tags take the rest; they're only cut short when the two don't fit together.
 

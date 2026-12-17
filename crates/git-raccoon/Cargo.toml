@@ -33,16 +33,14 @@ netwatcher = "0.8.0"
 alacritty_terminal = "0.26"
 parking_lot = "0.12"
 
-# Colouring the title bar to match the theme, on Windows 11; the taskbar
-# button on the screen the window is on.
+# Colouring the title bar to match the theme, on Windows 11; how the app
+# is scaled on each screen.
 [target.'cfg(windows)'.dependencies]
 raw-window-handle = "0.6"
 windows-sys = { version = "0.61", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
-    "Win32_Graphics_Gdi",
-    "Win32_System_Com",
-    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_HiDpi",
 ] }
 
 [dev-dependencies]

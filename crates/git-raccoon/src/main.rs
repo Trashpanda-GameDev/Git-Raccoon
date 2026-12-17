@@ -31,6 +31,9 @@ fn main() -> eframe::Result {
     git_raccoon::gpu::settle();
     // Bugs leave a report beside the settings, offered next time.
     git_raccoon::crash::install();
+    // Windows: scaled per screen, the way that keeps the taskbar button on
+    // the screen the window is on (before winit chooses another).
+    git_raccoon::scaling::per_monitor_v1();
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("Git Raccoon")
         .with_app_id("git-raccoon")
