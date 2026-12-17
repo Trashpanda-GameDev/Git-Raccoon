@@ -10,6 +10,7 @@ release page). Newest first; a version's heading is just its number.
 - **Push and open works for a new branch** (#144): it pushes the branch to the forge's remote, as its upstream, and opens the request, instead of asking where to push and then saying "pushing it didn't work".
 - **No "Open a merge request…" bar for a branch whose request you're already writing** (#145).
 - **See which requests need work at a glance**: each pull/merge request in the sidebar ends with its open threads (💬 2), or a green tick when none are left to resolve. They're counted in the background after the list loads.
+- **The taskbar button on the right screen** (Windows, with taskbar buttons shown on the taskbar where the window is open): Windows could put Git Raccoon's button on the other screen's taskbar, always the one the window had just left. Now, once the window settles on a screen (at start and after moving it to another), Git Raccoon has Windows file its button there afresh.
 - **Long names in the sidebar's tags no longer cover the row**: a worktree's long branch name, say, ran off the left edge and hid the worktree's own name. Tags now take at most half the row and are cut short with "…" (point at the row for the whole name), and short ones like *gone* keep their width.
 - **Agents prepare requests side by side**: *start_request* takes any `branch`, and `show: false` to prepare it without bringing it to the front; *list_request_drafts* lists what's waiting. They're tagged with the agent's name until you change them, and opening one stays your step.
 
