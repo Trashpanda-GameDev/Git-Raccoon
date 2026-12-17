@@ -269,22 +269,8 @@ fn header(
         })
         .show(ui, |ui| {
             ui.horizontal(|ui| {
-                state_pill(ui, r, o);
-                ui.label(RichText::new(&r.title).strong().size(16.0));
-                ui.label(RichText::new(kind.number(r.number)).size(16.0).color(theme::muted()));
-                // Its labels.
-                for l in &r.labels {
-                    egui::Frame::new()
-                        .stroke(egui::Stroke::new(1.0, theme::border()))
-                        .corner_radius(8)
-                        .inner_margin(egui::Margin::symmetric(6, 1))
-                        .show(ui, |ui| {
-                            ui.label(RichText::new(l).size(11.5).color(theme::muted()));
-                        });
-                }
-                if loading {
-                    ui.spinner();
-                }
+                // The buttons first, from the right: the title gets the room
+                // they leave, cut short with "…" (in full on hover).
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     if widgets::icon_button(ui, icon::X, "Back to the graph (Esc)").clicked() {
                         *action = Some(Action::Close);
@@ -357,6 +343,19 @@ fn header(
                             ui.close();
                         }
                     });
+                    ui.add_space(8.0);
+                    ui.with_layout(egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                        state_pill(ui, r, o);
+                        ui.label(RichText::new(kind.number(r.number)).size(16.0).color(theme::muted()));
+                        if loading {
+                            ui.spinner();
+                        }
+                        let title = ui
+                            .add(egui::Label::new(RichText::new(&r.title).strong().size(16.0)).truncate())
+                            .on_hover_text(&r.title);
+                        let name = r.title.clone();
+                        ui.ctx().accesskit_node_builder(title.id, |n| n.set_label(name));
+                    });
                 });
             });
             ui.add_space(2.0);
@@ -372,6 +371,19 @@ fn header(
                     RichText::new(format!("{fork} · {}", crate::format::age(r.created, here.now)))
                         .color(theme::muted()),
                 );
+                // Its labels.
+                if !r.labels.is_empty() {
+                    ui.add_space(6.0);
+                }
+                for l in &r.labels {
+                    egui::Frame::new()
+                        .stroke(egui::Stroke::new(1.0, theme::border()))
+                        .corner_radius(8)
+                        .inner_margin(egui::Margin::symmetric(6, 1))
+                        .show(ui, |ui| {
+                            ui.label(RichText::new(l).size(11.5).color(theme::muted()));
+                        });
+                }
             });
             ui.add_space(2.0);
             ui.horizontal_wrapped(|ui| {

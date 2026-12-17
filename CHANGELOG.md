@@ -7,6 +7,7 @@ release page). Newest first; a version's heading is just its number.
 
 - **Removing a worktree can't take anything else with it**: links inside it (`npm link`, workspaces, pnpm or `file:` dependencies in `node_modules`, junctions on Windows), often to the main repository, are cut as links and never followed, so what they point to stays. Its folder goes to the Recycle Bin (the Trash), so it can be put back, and first it says what would go: changes not committed, the links, other repositories inside it. A worktree holding the main repository, another worktree or a repository open in a tab can't be removed, and a new one can't be made around the repository.
 - **A branch in another worktree**: marked in the sidebar, and checking it out offers to open that worktree, or to check out its commit here, instead of Git's "already used by worktree".
+- **A tidy header in a request's view**: a long title ran under Check out, Review and Merge, with bits showing between them. Now the title takes the room the buttons leave, cut short with "…" (in full on hover), its number beside its state, and its labels on the line below.
 - **Terminal tabs are short, with an ×**: a tab is named after its program ("PowerShell", not `C:\Windows\System32\…\powershell.exe`), with the full title when you point at it, and each tab has an × that closes that terminal.
 
 ## 1.0.5
