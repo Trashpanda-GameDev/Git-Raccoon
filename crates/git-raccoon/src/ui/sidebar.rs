@@ -1047,9 +1047,6 @@ fn forge_sections(
                         if response.clicked() {
                             c.action = Some(Action::OpenRequest(r.number));
                         }
-                        if forge.open == Some(Opened::Request(r.number)) {
-                            request_status(ui, forge);
-                        }
                         let page = (format!("Open on {}", kind.name()), r.url.clone());
                         response.context_menu(|ui| {
                             web_items(ui, &mut c.action, Some(&page));
@@ -1383,78 +1380,6 @@ pub fn copy_name(ui: &mut egui::Ui, name: &str) {
         ui.ctx().copy_text(name.to_string());
         ui.close();
     }
-}
-
-/// Under the open request: how its checks, approvals and threads stand.
-fn request_status(ui: &mut egui::Ui, forge: &crate::forge_view::ForgeView) {
-    use crate::forge::Review;
-    let Some((r, o)) = forge.viewed() else {
-        return;
-    };
-    let c = r.checks;
-    let checks = if c.is_empty() {
-        None
-    } else if c.failed > 0 {
-        Some((icon::X_CIRCLE, "checks failed", theme::danger()))
-    } else if c.pending > 0 {
-        Some((icon::CLOCK, "checks running", theme::modified()))
-    } else {
-        Some((icon::CHECK_CIRCLE, "checks passed", theme::add()))
-    };
-    let review = match r.review {
-        Review::Approved => Some((icon::CHECK, "approved", theme::add())),
-        Review::ChangesRequested => {
-            Some((icon::WARNING_CIRCLE, "changes asked", theme::modified()))
-        }
-        Review::None => None,
-    };
-    let open = o.unresolved();
-    let threads = format!("{open} open thread{}", if open == 1 { "" } else { "s" });
-    let threads = (open > 0).then(|| (icon::CHAT_CIRCLE_DOTS, threads.as_str(), theme::modified()));
-    // Each item in full, or, when they don't all fit on the line, only its
-    // icon (the threads keep their count), with the words on hover.
-    let items: Vec<_> = [checks, review]
-        .into_iter()
-        .flatten()
-        .map(|(glyph, text, colour)| (glyph.to_string(), text, colour))
-        .chain(threads.map(|(glyph, text, colour)| (format!("{glyph} {open}"), text, colour)))
-        .map(|(short, text, colour)| {
-            let glyph = short.split(' ').next().unwrap_or_default();
-            (format!("{glyph} {text}"), short, text, colour)
-        })
-        .collect();
-    ui.horizontal(|ui| {
-        ui.add_space(30.0);
-        ui.spacing_mut().item_spacing.x = 8.0;
-        if items.is_empty() {
-            ui.label(
-                RichText::new("No checks or reviews yet")
-                    .size(11.0)
-                    .color(theme::muted()),
-            );
-            return;
-        }
-        let font = theme::body(11.0);
-        let gaps = 8.0 * (items.len() - 1) as f32;
-        let full: f32 = items
-            .iter()
-            .map(|(text, ..)| {
-                ui.fonts_mut(|f| {
-                    f.layout_no_wrap(text.clone(), font.clone(), egui::Color32::WHITE)
-                        .size()
-                        .x
-                })
-            })
-            .sum();
-        let shorten = full + gaps > ui.available_width();
-        for (text, short, words, colour) in &items {
-            let shown = if shorten { short } else { text };
-            let label = ui.label(RichText::new(shown.as_str()).size(11.0).color(*colour));
-            if shorten {
-                label.on_hover_text(*words);
-            }
-        }
-    });
 }
 
 /// "Load more" at the end of a forge's list, when it has more: requests
