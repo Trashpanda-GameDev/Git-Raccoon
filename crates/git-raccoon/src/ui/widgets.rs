@@ -416,6 +416,53 @@ pub fn editor_item(ui: &mut Ui, path: &str) {
     }
 }
 
+/// What the system's file manager is called, for "Show in …".
+pub fn file_manager() -> &'static str {
+    if cfg!(windows) {
+        "Explorer"
+    } else if cfg!(target_os = "macos") {
+        "Finder"
+    } else {
+        "file manager"
+    }
+}
+
+/// "Show in Explorer" (Finder, the file manager) in a file's or folder's
+/// right-click menu: asks for `path` (in the repository) to be shown there
+/// (see `take_reveal_asked`).
+pub fn reveal_item(ui: &mut Ui, path: &str) {
+    let b = ui.button(format!(
+        "{}  Show in {}",
+        egui_phosphor::regular::FOLDER_OPEN,
+        file_manager()
+    ));
+    if b.clicked() {
+        let path = path.to_string();
+        ui.data_mut(|d| d.insert_temp(reveal_asked_id(), path));
+        ui.close();
+    }
+}
+
+/// A file's own items in a right-click menu: open it in the editor (when
+/// one is chosen) and show it in the file manager.
+pub fn file_items(ui: &mut Ui, path: &str) {
+    editor_item(ui, path);
+    reveal_item(ui, path);
+}
+
+fn reveal_asked_id() -> egui::Id {
+    egui::Id::new("reveal-asked")
+}
+
+/// The file or folder a menu asked to show in the file manager this frame.
+pub fn take_reveal_asked(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|d| {
+        let asked = d.get_temp::<String>(reveal_asked_id());
+        d.remove::<String>(reveal_asked_id());
+        asked
+    })
+}
+
 /// The file a menu asked to open in the editor this frame, if any.
 pub fn take_editor_asked(ctx: &egui::Context) -> Option<String> {
     ctx.data_mut(|d| {

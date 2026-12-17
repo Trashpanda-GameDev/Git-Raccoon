@@ -3740,6 +3740,12 @@ impl App {
         {
             self.error = Some(e);
         }
+        if let Some(path) = widgets::take_reveal_asked(&ctx)
+            && let Some(repo) = &self.repo
+            && let Err(e) = crate::tools::reveal(repo.path(), &path)
+        {
+            self.error = Some(e);
+        }
         // A branch being dragged (from the sidebar or the graph) follows the pointer.
         sidebar::drag_label(ui.ctx());
         // Above everything: the clone and new-repository dialogs, then Git's

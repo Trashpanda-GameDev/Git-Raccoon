@@ -155,11 +155,20 @@ fn bulk_menu(
         .map(|f| f.path.clone())
         .collect();
     let mut chosen = None;
-    if let (None, [one]) = (folder, files)
-        && one.status != git_raccoon_core::details::FileStatus::Deleted
-    {
-        widgets::editor_item(ui, &one.path);
-        ui.separator();
+    match (folder, files) {
+        (Some(folder), _) => {
+            widgets::reveal_item(ui, folder);
+            ui.separator();
+        }
+        (None, [one]) if one.status == git_raccoon_core::details::FileStatus::Deleted => {
+            widgets::reveal_item(ui, &one.path);
+            ui.separator();
+        }
+        (None, [one]) => {
+            widgets::file_items(ui, &one.path);
+            ui.separator();
+        }
+        _ => {}
     }
     let mut item = |ui: &mut egui::Ui, glyph: &str, text: String, enabled: bool, bulk: Bulk| {
         if ui
@@ -361,7 +370,7 @@ pub fn show(ui: &mut egui::Ui, st: State<'_>) -> Option<Action> {
                     if row.clicked() {
                         action = Some(Action::OpenConflict(f.path.clone()));
                     }
-                    row.context_menu(|ui| widgets::editor_item(ui, &f.path));
+                    row.context_menu(|ui| widgets::file_items(ui, &f.path));
                 }
                 ui.add_space(14.0);
                 ui.spacing_mut().item_spacing.y = 6.0;

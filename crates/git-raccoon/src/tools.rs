@@ -372,6 +372,52 @@ pub fn open_in_editor(
     start(&name, &run, repo, None).map(|()| name)
 }
 
+/// Shows a file or folder of the repository in the system's file manager:
+/// on Windows and macOS with it selected, elsewhere its folder opened. A
+/// file that's gone (deleted) shows the folder it was in.
+pub fn reveal(repo: &str, path: &str) -> Result<(), String> {
+    let mut target = std::path::Path::new(repo).join(path);
+    while !target.exists() {
+        match target.parent() {
+            Some(up) => target = up.to_path_buf(),
+            None => return Err(format!("{path} isn't on this computer")),
+        }
+    }
+    let shown = |e: std::io::Error| format!("Couldn't show {path}: {e}");
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        // Explorer wants `/select,"C:\a b\c"` as it is: quoted by hand, as
+        // Rust's own quoting of the whole argument isn't understood.
+        let windows_path = target.display().to_string().replace('/', "\\");
+        std::process::Command::new("explorer")
+            .raw_arg(format!("/select,\"{windows_path}\""))
+            .spawn()
+            .map_err(shown)?;
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg("-R")
+            .arg(&target)
+            .spawn()
+            .map_err(shown)?;
+    }
+    #[cfg(not(any(windows, target_os = "macos")))]
+    {
+        let folder = if target.is_dir() {
+            target.as_path()
+        } else {
+            target.parent().unwrap_or(&target)
+        };
+        std::process::Command::new("xdg-open")
+            .arg(folder)
+            .spawn()
+            .map_err(shown)?;
+    }
+    Ok(())
+}
+
 /// Opens a file's two versions in the diff tool: its name, or why not.
 pub fn open_in_diff_tool(
     settings: &Settings,

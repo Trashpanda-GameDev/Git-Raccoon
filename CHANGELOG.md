@@ -5,6 +5,7 @@ release page). Newest first; a version's heading is just its number.
 
 ## 1.0.5
 
+- **Show in Explorer** (Finder on macOS, the file manager on Linux): right-click a file in the changes or a commit's files, or a folder of the changes, to see it where it is on disk, selected.
 - **Sidebar tags use the room there is**: a worktree's branch was cut short with "…" even beside a short name. Now a row's name keeps just what it needs, and its tags take the rest; they're only cut short when the two don't fit together.
 
 ## 1.0.4

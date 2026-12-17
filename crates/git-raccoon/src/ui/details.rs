@@ -271,8 +271,10 @@ pub fn show(
                     if row.clicked() {
                         action = Some(Action::OpenFile(f.path.clone()));
                     }
-                    if f.status != git_raccoon_core::details::FileStatus::Deleted {
-                        row.context_menu(|ui| widgets::editor_item(ui, &f.path));
+                    if f.status == git_raccoon_core::details::FileStatus::Deleted {
+                        row.context_menu(|ui| widgets::reveal_item(ui, &f.path));
+                    } else {
+                        row.context_menu(|ui| widgets::file_items(ui, &f.path));
                     }
                 },
                 |_, _, _| {},
