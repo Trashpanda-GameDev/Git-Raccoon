@@ -223,19 +223,19 @@ The graph, narrowed to the branches you care about. **A branch and its remote ar
 - [x] **Remembered for each repository**, after a restart too; the working changes row shows when the checked-out branch is in view; search and the arrow keys go through what's shown.
 - Later: agents asking for a solo view; saved sets of branches.
 
-## Designed (ready to build)
-
-### New requests you can come back to
+## New requests you can come back to (1.0.4)
 
 Clickable mockup: [Unopened merge requests](https://claude.ai/artifact/Xx3cKVns9bLog3zjRA7Tak). Build work: the [Unopened merge requests milestone](https://github.com/Trashpanda-GameDev/Git-Raccoon/milestone/10). From #138.
 
 A new pull/merge request is kept for its branch until it's opened, so several can be worked on, closed and picked up later, and agents can prepare them in parallel.
 
-- [ ] **Kept for each branch** (#139): title, description, target, draft, labels, reviewers, assignees and the delete-branch and squash boxes, saved as they're typed and after a restart. ×, Esc and **Close** keep it; **Discard…** asks, then throws it away; opening it removes it. A branch's menu: *Continue the merge request…*. A request already open for the branch is pointed out.
-- [ ] **Not opened yet** (#140) at the top of the sidebar's requests: title and branch → target; ◌ on their branches; *branch gone* when the branch was deleted; tagged with the agent that prepared one.
-- [ ] **A new request for each tab** (#141), kept as it was when switching tabs.
-- [ ] **Agents prepare them** (#142): `start_request` takes `branch` and `show: false` and fills in only what it's given; `list_request_drafts` reads what's waiting. Opening stays the person's step.
+- [x] **Kept for each branch** (#139): title, description, target, draft, labels, reviewers, assignees and the delete-branch and squash boxes, saved as they're typed and after a restart. ×, Esc and **Close** keep it; **Discard…** asks, then throws it away; opening it removes it. A branch's menu: *Continue the merge request…*. A request already open for the branch is pointed out.
+- [x] **Not opened yet** (#140) at the top of the sidebar's requests: title and branch → target; ◌ on their branches; *branch gone* when the branch was deleted; tagged with the agent that prepared one.
+- [x] **A new request for each tab** (#141), kept as it was when switching tabs.
+- [x] **Agents prepare them** (#142): `start_request` takes `branch` and `show: false` and fills in only what it's given; `list_request_drafts` reads what's waiting. Opening stays the person's step.
 - Not "drafts" in the words shown: *Draft (not ready for review)* already means something on GitHub and GitLab.
+
+## Designed (ready to build)
 
 ### Merge requests without leaving the app
 

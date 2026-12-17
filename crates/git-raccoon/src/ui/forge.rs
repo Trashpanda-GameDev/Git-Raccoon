@@ -134,9 +134,54 @@ pub struct NewForm {
     pub tab: NewTab,
     pub sending: bool,
     pub error: Option<String>,
+    /// The agent that prepared it (until it's changed here).
+    pub by: Option<String>,
+    /// A request already open from its branch (opened elsewhere).
+    pub already: Option<u64>,
+    /// Asking whether to throw it away.
+    pub discarding: bool,
+    /// Its branch is gone (deleted since): it can only be thrown away.
+    pub gone: bool,
+    /// What it was when it was shown: kept once it's changed (or when it
+    /// was kept already).
+    pub as_started: crate::settings::Unopened,
 }
 
 impl NewForm {
+    /// What's kept of it until it's opened.
+    pub fn kept(&self) -> crate::settings::Unopened {
+        crate::settings::Unopened {
+            target: self.target.clone(),
+            title: self.title.clone(),
+            body: self.body.clone(),
+            draft: self.draft,
+            reviewers: self.reviewers.clone(),
+            assignees: self.assignees.clone(),
+            labels: self.labels.clone(),
+            remove_source: self.remove_source,
+            squash: self.squash,
+            by: self.by.clone(),
+        }
+    }
+
+    /// As it was left.
+    pub fn restore(&mut self, kept: &crate::settings::Unopened) {
+        if !kept.target.is_empty() {
+            self.target = kept.target.clone();
+        }
+        self.title = kept.title.clone();
+        self.body = kept.body.clone();
+        self.draft = kept.draft;
+        self.reviewers = kept.reviewers.clone();
+        self.assignees = kept.assignees.clone();
+        self.labels = kept.labels.clone();
+        self.remove_source = kept.remove_source;
+        self.squash = kept.squash;
+        self.by = kept.by.clone();
+        // Its template was used already: don't pick one again.
+        self.template = None;
+    }
+
     /// Fills in the title and description from its commits (one: its
     /// message; several: the branch's name, and the commits listed), or
     /// the template.
@@ -301,7 +346,12 @@ pub enum NewAction {
     /// Push the branch, then open it.
     PushAndCreate,
     Create,
+    /// Close it (it's kept).
     Close,
+    /// Throw it away.
+    Discard,
+    /// Show the request already open from its branch.
+    ShowOpen(u64),
 }
 
 /// A new pull/merge request, in place of the graph: where it goes and
@@ -325,7 +375,7 @@ pub fn new_request(ui: &mut egui::Ui, f: &mut NewForm) -> Option<NewAction> {
                         .size(16.0),
                 );
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                    if widgets::icon_button(ui, icon::X, "Cancel (Esc)").clicked() {
+                    if widgets::icon_button(ui, icon::X, "Close (Esc): it's kept").clicked() {
                         action = Some(NewAction::Close);
                     }
                 });
@@ -399,10 +449,68 @@ pub fn new_request(ui: &mut egui::Ui, f: &mut NewForm) -> Option<NewAction> {
             if let Some(e) = &f.error {
                 ui.label(RichText::new(format!("It wasn't opened: {e}.")).color(theme::danger()));
             }
+            if f.gone {
+                ui.label(
+                    RichText::new(format!(
+                        "{}  {} is gone, so this can't be opened any more.",
+                        icon::WARNING,
+                        f.source
+                    ))
+                    .color(theme::modified()),
+                );
+            }
+            if let Some(by) = &f.by {
+                ui.label(
+                    RichText::new(format!(
+                        "{}  Prepared by {by}. Check it, then open it.",
+                        icon::ROBOT
+                    ))
+                    .color(theme::accent()),
+                );
+            }
+            if let Some(n) = f.already {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "{}  {} is already open for this branch.",
+                            icon::WARNING,
+                            f.kind.number(n)
+                        ))
+                        .color(theme::modified()),
+                    );
+                    if ui.link("Show it").clicked() {
+                        action = Some(NewAction::ShowOpen(n));
+                    }
+                });
+            }
+            if f.discarding {
+                ui.horizontal(|ui| {
+                    ui.label(
+                        RichText::new(format!(
+                            "Throw away this {}? Its title, description and choices go.",
+                            f.kind.request().to_lowercase()
+                        ))
+                        .color(theme::danger()),
+                    );
+                    let discard = egui::Button::new(
+                        RichText::new("Discard")
+                            .color(egui::Color32::WHITE)
+                            .strong(),
+                    )
+                    .fill(theme::danger().gamma_multiply(0.8));
+                    if ui.add(discard).clicked() {
+                        action = Some(NewAction::Discard);
+                    }
+                    if ui.button("Keep it").clicked() {
+                        f.discarding = false;
+                    }
+                });
+            }
             ui.add_space(6.0);
             ui.horizontal(|ui| {
                 let busy = f.sending || f.pushing;
-                let ready = !busy && !f.title.trim().is_empty() && !f.target.trim().is_empty();
+                let ready =
+                    !busy && !f.gone && !f.title.trim().is_empty() && !f.target.trim().is_empty();
                 let label = if f.pushing {
                     "Pushing…".to_string()
                 } else if f.sending {
@@ -442,8 +550,15 @@ pub fn new_request(ui: &mut egui::Ui, f: &mut NewForm) -> Option<NewAction> {
                 if busy {
                     ui.spinner();
                 }
-                if ui.button("Cancel").clicked() {
+                if ui
+                    .button("Close")
+                    .on_hover_text("It's kept, under Not opened yet")
+                    .clicked()
+                {
                     action = Some(NewAction::Close);
+                }
+                if !busy && ui.button("Discard…").clicked() {
+                    f.discarding = true;
                 }
                 ui.add_space(8.0);
                 ui.checkbox(&mut f.draft, "Draft (not ready for review yet)");
@@ -819,6 +934,11 @@ mod tests {
             tab: NewTab::default(),
             sending: false,
             error: None,
+            by: None,
+            already: None,
+            discarding: false,
+            gone: false,
+            as_started: Default::default(),
         };
         f.fill();
         assert_eq!(

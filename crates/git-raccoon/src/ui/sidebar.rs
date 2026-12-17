@@ -601,6 +601,7 @@ struct Ctx<'s> {
     filtering: bool,
     selected: Option<&'s str>,
     solo: &'s SoloMarks,
+    unopened: &'s [Unopened],
     action: Option<Action>,
     /// Branches picked with Ctrl+click or Shift+click: "origin/x" for
     /// remote ones, which are kept apart by `Picked`.
@@ -855,52 +856,132 @@ fn forge_sections(
         });
         ui.add_space(6.0);
     };
+    // New requests not opened yet, above the open ones.
+    let unopened: Vec<&Unopened> = c
+        .unopened
+        .iter()
+        .filter(|u| matches(&u.title) || matches(&u.branch))
+        .collect();
+    let subheading = |ui: &mut egui::Ui, text: &str, count: usize| {
+        ui.horizontal(|ui| {
+            ui.add_space(28.0);
+            ui.label(
+                RichText::new(format!("{text}  {count}"))
+                    .size(11.0)
+                    .color(theme::muted()),
+            );
+        });
+    };
     if open {
-        body(ui, c, "requests", &title, |ui, c| match &forge.requests {
-            _ if !signed_in => sign_in(ui, c),
-            None => note(ui, "Loading…"),
-            Some(Err(e)) => failed(ui, c, e, forge.listing()),
-            Some(Ok(_)) if requests.is_empty() => {
-                note(ui, &format!("No open {}", title.to_lowercase()))
-            }
-            Some(Ok(_)) => {
-                for r in requests {
-                    let badges: Vec<Badge> = r
-                        .draft
-                        .then(|| Badge {
-                            text: "draft".into(),
-                            colour: theme::muted(),
-                        })
-                        .into_iter()
-                        .collect();
-                    let tip = format!("{}\n{} → {} by {}", r.title, r.source, r.target, r.author);
-                    let response = row(
-                        ui,
-                        0,
-                        icon::GIT_PULL_REQUEST,
-                        &format!("{} {}", kind.number(r.number), r.title),
-                        &badges,
-                        forge.open == Some(Opened::Request(r.number)),
-                        false,
-                        &tip,
-                        None,
+        body(ui, c, "requests", &title, |ui, c| {
+            if signed_in && !unopened.is_empty() {
+                subheading(ui, "Not opened yet", unopened.len());
+                for u in &unopened {
+                    let mut badges = Vec::new();
+                    if u.gone {
+                        badges.push(Badge {
+                            text: "branch gone".into(),
+                            colour: theme::modified(),
+                        });
+                    } else if let Some(by) = &u.by {
+                        badges.push(Badge {
+                            text: by.clone(),
+                            colour: theme::accent(),
+                        });
+                    }
+                    let title = if u.title.trim().is_empty() {
+                        "No title yet"
+                    } else {
+                        u.title.as_str()
+                    };
+                    let tip = format!(
+                        "{title}\n{} → {}\nNot opened yet: click to carry on",
+                        u.branch, u.target
                     );
+                    let response = ui
+                        .scope(|ui| {
+                            if u.gone {
+                                ui.multiply_opacity(0.55);
+                            }
+                            row(
+                                ui,
+                                0,
+                                icon::NOTE_PENCIL,
+                                title,
+                                &badges,
+                                u.showing,
+                                false,
+                                &tip,
+                                None,
+                            )
+                        })
+                        .inner;
+                    ui.ctx().accesskit_node_builder(response.id, |n| {
+                        n.set_label(format!("Not opened yet: {title}"));
+                    });
                     if response.clicked() {
-                        c.action = Some(Action::OpenRequest(r.number));
+                        c.action = Some(Action::NewRequest(Some(u.branch.clone())));
                     }
-                    if forge.open == Some(Opened::Request(r.number)) {
-                        request_status(ui, forge);
-                    }
-                    let page = (format!("Open on {}", kind.name()), r.url.clone());
                     response.context_menu(|ui| {
-                        web_items(ui, &mut c.action, Some(&page));
-                        if ui.button("Show here").clicked() {
-                            c.action = Some(Action::OpenRequest(r.number));
+                        if ui.button("Open").clicked() {
+                            c.action = Some(Action::NewRequest(Some(u.branch.clone())));
+                            ui.close();
+                        }
+                        if ui.button("Discard…").clicked() {
+                            c.action = Some(Action::DiscardRequest(u.branch.clone()));
                             ui.close();
                         }
                     });
                 }
-                load_more(ui, c, forge, true);
+                subheading(ui, "Open", requests.len());
+            }
+            match &forge.requests {
+                _ if !signed_in => sign_in(ui, c),
+                None => note(ui, "Loading…"),
+                Some(Err(e)) => failed(ui, c, e, forge.listing()),
+                Some(Ok(_)) if requests.is_empty() => {
+                    note(ui, &format!("No open {}", title.to_lowercase()))
+                }
+                Some(Ok(_)) => {
+                    for r in requests {
+                        let badges: Vec<Badge> = r
+                            .draft
+                            .then(|| Badge {
+                                text: "draft".into(),
+                                colour: theme::muted(),
+                            })
+                            .into_iter()
+                            .collect();
+                        let tip =
+                            format!("{}\n{} → {} by {}", r.title, r.source, r.target, r.author);
+                        let response = row(
+                            ui,
+                            0,
+                            icon::GIT_PULL_REQUEST,
+                            &format!("{} {}", kind.number(r.number), r.title),
+                            &badges,
+                            forge.open == Some(Opened::Request(r.number)),
+                            false,
+                            &tip,
+                            None,
+                        );
+                        if response.clicked() {
+                            c.action = Some(Action::OpenRequest(r.number));
+                        }
+                        if forge.open == Some(Opened::Request(r.number)) {
+                            request_status(ui, forge);
+                        }
+                        let page = (format!("Open on {}", kind.name()), r.url.clone());
+                        response.context_menu(|ui| {
+                            web_items(ui, &mut c.action, Some(&page));
+                            if ui.button("Show here").clicked() {
+                                c.action = Some(Action::OpenRequest(r.number));
+                                ui.close();
+                            }
+                        });
+                    }
+                    load_more(ui, c, forge, true);
+                }
             }
         });
     }
@@ -1047,6 +1128,8 @@ pub enum Action {
     Solo(crate::repo_view::SoloAct),
     /// A new pull/merge request: from this branch, or the checked-out one.
     NewRequest(Option<String>),
+    /// Throw away the new request kept for this branch (asking first).
+    DiscardRequest(String),
     /// Open a page on the forge.
     OpenWeb(String),
     /// Show or hide a section of the sidebar (by its key).
@@ -1380,6 +1463,11 @@ pub fn local_branch_items(
     head: Option<&str>,
     request: Option<&str>,
 ) -> Vec<(String, bool, Action)> {
+    // Has a new request not opened yet: continue it (or throw it away).
+    let kept = request.and_then(|r| {
+        let kept = REQUEST_KEPT.with(|k| k.borrow().iter().any(|b| b == name));
+        kept.then_some(r)
+    });
     let onto = head.unwrap_or("HEAD");
     let mut items = vec![
         // Named, so it isn't taken for checking out just its commit.
@@ -1422,7 +1510,24 @@ pub fn local_branch_items(
         ),
     ];
     // On a forge, signed in: a pull/merge request from it.
-    if let Some(request) = request {
+    if let Some(request) = kept {
+        items.insert(
+            3,
+            (
+                format!("Discard its {request}…"),
+                true,
+                Action::DiscardRequest(name.into()),
+            ),
+        );
+        items.insert(
+            3,
+            (
+                format!("Continue the {request}…"),
+                true,
+                Action::NewRequest(Some(name.into())),
+            ),
+        );
+    } else if let Some(request) = request {
         items.insert(
             3,
             (
@@ -1433,6 +1538,18 @@ pub fn local_branch_items(
         );
     }
     items
+}
+
+thread_local! {
+    /// The branches with a new request not opened yet, in the repository
+    /// shown (kept by the app for the menus).
+    static REQUEST_KEPT: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The branches of the repository shown that have a new request not opened
+/// yet, for the menus.
+pub fn set_request_kept(branches: Vec<String>) {
+    REQUEST_KEPT.with(|k| *k.borrow_mut() = branches);
 }
 
 /// The kind of request ("pull request", "merge request") the repository's
@@ -1639,6 +1756,21 @@ pub struct Shown<'a> {
     pub hidden: &'a [String],
     /// Local branches pinned to the top.
     pub pinned: &'a [String],
+    /// New requests not opened yet.
+    pub unopened: &'a [Unopened],
+}
+
+/// A new pull/merge request not opened yet, in the sidebar.
+pub struct Unopened {
+    pub branch: String,
+    pub title: String,
+    pub target: String,
+    /// The agent that prepared it.
+    pub by: Option<String>,
+    /// Its branch is gone.
+    pub gone: bool,
+    /// It's the one shown.
+    pub showing: bool,
 }
 
 pub fn show(
@@ -1657,6 +1789,7 @@ pub fn show(
         web,
         hidden,
         pinned,
+        unopened,
     } = shown;
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -1790,6 +1923,7 @@ pub fn show(
         filtering: !f.is_empty(),
         selected,
         solo,
+        unopened,
         action: None,
         picked: ui.data(|d| d.get_temp::<Vec<Picked>>(picked_id).unwrap_or_default()),
         anchor: ui.data(|d| {
@@ -1897,6 +2031,12 @@ pub fn show(
                         };
 
                         badges.extend(c.solo.badge(&b.name));
+                        if c.unopened.iter().any(|u| u.branch == b.name) {
+                            badges.push(Badge {
+                                text: icon::NOTE_PENCIL.into(),
+                                colour: theme::accent(),
+                            });
+                        }
                         let active = if c.selected == Some(b.target.as_str()) {
                             Active::Shown
                         } else if c.is_picked(&Picked::Local(b.name.clone())) {

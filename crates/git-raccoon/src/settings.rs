@@ -147,6 +147,24 @@ pub enum ToolChoice {
     Custom(String),
 }
 
+/// A new pull/merge request kept for its branch until it's opened: what
+/// was written and picked (its commits and changes are read again).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Unopened {
+    pub target: String,
+    pub title: String,
+    pub body: String,
+    pub draft: bool,
+    pub reviewers: Vec<String>,
+    pub assignees: Vec<String>,
+    pub labels: Vec<String>,
+    pub remove_source: bool,
+    pub squash: bool,
+    /// The agent that prepared it, until it's changed here.
+    pub by: Option<String>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Settings {
@@ -238,6 +256,9 @@ pub struct Settings {
     pub active_profile: usize,
     /// Review comments not sent yet, by request (see `ForgeView::drafts_key`).
     pub review_drafts: std::collections::BTreeMap<String, Vec<crate::forge::review::Draft>>,
+    /// New pull/merge requests not opened yet, by repository path, then
+    /// by branch.
+    pub unopened: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Unopened>>,
     /// AI agents may connect (over MCP, through `git-raccoon mcp`). Off
     /// unless turned on.
     pub agents: bool,
@@ -466,6 +487,7 @@ impl Default for Settings {
             terminal_shell: String::new(),
             sidebar_hidden: Vec::new(),
             review_drafts: std::collections::BTreeMap::new(),
+            unopened: std::collections::BTreeMap::new(),
             pinned_branches: std::collections::BTreeMap::new(),
             sidebar_collapsed: std::collections::BTreeMap::new(),
             profiles: Vec::new(),

@@ -367,7 +367,7 @@ To suggest one yourself, pick lines in Changes and right-click › **Suggest a c
 
 ### Opening a new request
 
-Use the **+** next to *Pull requests*, or right-click any local branch › **Open a pull request…**. It opens in place of the graph, like a request, with **Description**, **Commits** and **Changes** tabs; Esc cancels.
+Use the **+** next to *Pull requests*, or right-click any local branch › **Open a pull request…**. It opens in place of the graph, like a request, with **Description**, **Commits** and **Changes** tabs.
 
 - Pick the branch it goes into. The window shows its commits and the files it changes (click one for its diff), and warns if it won't merge cleanly.
 - The title and description are filled in from its commits, or from the repository's template.
@@ -375,6 +375,15 @@ Use the **+** next to *Pull requests*, or right-click any local branch › **Ope
 - Not pushed yet? **Push and open** does both, even for a branch that isn't checked out.
 
 After you push a new branch, a bar offers to open a request for it.
+
+**It's kept until it's opened**, one for each branch, so you can work on several and come back to them, after a restart too:
+
+- **Close**, **×** or Esc closes it and keeps it, as you left it. It's under **Not opened yet**, at the top of the sidebar's requests, and its branch has a ✎. Click it, or right-click the branch › **Continue the pull request…**, to carry on.
+- **Discard…** throws it away, after asking; so does *Discard its pull request…* on the branch's menu.
+- Opening it removes it. If a request is already open from the branch (opened elsewhere), it says so, with *Show it*.
+- If the branch is deleted, it's marked *branch gone*, and can only be thrown away.
+- Each tab has its own: switching tabs and back, it's where you left it. A tab's name shows how many are waiting there.
+- One an agent prepared is tagged with its name, until you change it.
 
 ### Opening pages on the forge
 
@@ -519,7 +528,7 @@ Agents such as Claude Code, Claude Desktop or Cursor can work with Git Raccoon t
 What an agent can do:
 
 - **Read, freely:** the repositories open here, what you're looking at, status, history and search, commits and diffs, branches, tags and stashes, and pull/merge requests with their threads.
-- **Show you things:** select a commit, open a request or a repository, or start a new request filled in for you to check and open (title, description, labels, reviewers and assignees, whether it's a draft, and on GitLab whether its branch is deleted and its commits squashed when it's merged).
+- **Show you things:** select a commit, open a request or a repository, or prepare new requests for you to check and open (title, description, labels, reviewers and assignees, whether it's a draft, and on GitLab whether its branch is deleted and its commits squashed when it's merged). They can prepare several side by side, for any branch, without bringing them to the front: they wait under *Not opened yet*. Opening one is always your step.
 - **Change things, once you allow it:** stage, commit, branches, checkout, stash, tags, merge, fetch, pull and push, and [finding which commit broke something](#finding-which-commit-broke-something). Each change asks you: *Allow*, *Allow for this session*, or *Deny*. Discarding changes asks every time. Pushes never force, and pulls never throw changes away.
 - **Propose conflict resolutions:** they read the conflicts in progress and propose a file's resolution with their reasoning; you choose whether to use it (see *Conflicts*).
 - **Comment on requests, as drafts:** comments and replies go into your drafts; you send them when you finish your review. Resolving a thread, and setting the open request's labels, ask you first.

@@ -104,6 +104,25 @@ fn pretty(value: &Value) -> String {
 /// A revision or path given by an agent, refused if Git could take it for
 /// an option.
 /// A list of names an agent gave (`["a", "b"]`, or one name as text).
+/// An agent's name as it's shown: "claude-code" → "Claude Code".
+fn agent_name(client: &str) -> String {
+    let words: Vec<String> = client
+        .split(['-', '_', ' '])
+        .filter(|w| !w.is_empty())
+        .map(|w| {
+            let mut c = w.chars();
+            c.next()
+                .map(|f| f.to_uppercase().chain(c).collect())
+                .unwrap_or_default()
+        })
+        .collect();
+    if words.is_empty() {
+        "an agent".into()
+    } else {
+        words.join(" ")
+    }
+}
+
 fn strings(args: &Value, key: &str) -> Vec<String> {
     match &args[key] {
         Value::Array(items) => items
@@ -289,6 +308,13 @@ impl App {
                 None => call.fail("Which folder? Give its `path`."),
             },
             "start_request" => self.start_request(ctx, call),
+            "list_request_drafts" => match self.agent_repo(&call) {
+                Ok(path) => {
+                    let text = self.request_drafts(&path);
+                    call.ok(text);
+                }
+                Err(e) => call.fail(e),
+            },
             "get_bisect" => match self.agent_repo(&call) {
                 Ok(path) => {
                     self.front(ctx, &path);
@@ -654,15 +680,29 @@ impl App {
             Ok(p) => p,
             Err(e) => return call.fail(e),
         };
-        self.front(ctx, &path);
-        let Some(repo) = self.repo.as_ref() else {
+        let show = call.bool("show").unwrap_or(true);
+        if show {
+            self.front(ctx, &path);
+        }
+        let branch = call.str("branch");
+        let Some(repo) = self.all_repos().find(|r| super::repo_key(r) == path) else {
             return call.fail("That repository isn't open.");
         };
-        let Some(mut form) = super::new_form(repo, None) else {
+        if let Some(b) = &branch
+            && !repo.refs.local.iter().any(|l| &l.name == b)
+        {
+            return call.fail(format!(
+                "There's no local branch {b} (list_branches says which there are)."
+            ));
+        }
+        let Some(mut form) = super::new_form(repo, branch.as_deref(), &self.settings.unopened)
+        else {
             return call.fail(
-                "No request can be started here: the repository needs to be on GitHub or GitLab, signed in, with a branch checked out.",
+                "No request can be started here: the repository needs to be on GitHub or GitLab, signed in, with a branch checked out (or `branch` given).",
             );
         };
+        // What it's given is filled in; the rest stays as it was (as left
+        // before, or filled in from its commits).
         if let Some(title) = call.str("title") {
             form.title = title;
         }
@@ -672,19 +712,15 @@ impl App {
         if let Some(target) = call.str("target") {
             form.target = target;
         }
-        // Who reviews it, who it's assigned to, and its labels: filled in
-        // too, for the person to check with the rest.
         for (key, list) in [
             ("labels", &mut form.labels),
             ("reviewers", &mut form.reviewers),
             ("assignees", &mut form.assignees),
         ] {
-            let given = strings(&call.args, key);
-            if !given.is_empty() {
-                *list = given;
+            if call.args.get(key).is_some() {
+                *list = strings(&call.args, key);
             }
         }
-        // Its boxes: a draft, and (GitLab) what happens when it's merged.
         if let Some(draft) = call.bool("draft") {
             form.draft = draft;
         }
@@ -706,11 +742,75 @@ impl App {
                 _ => {}
             }
         }
+        form.by = Some(agent_name(&call.client));
+        // Kept for its branch, and in a view of it that's open already.
+        let kept = form.kept();
+        form.as_started = kept.clone();
+        let source = form.source.clone();
         let what = format!("{} into {}", form.source, form.target);
-        self.new_request = Some(form);
-        call.ok(format!(
-            "Git Raccoon shows the new request ({what}) for the person to check and open.{notes}"
-        ));
+        self.settings
+            .unopened
+            .entry(path.clone())
+            .or_default()
+            .insert(source.clone(), kept.clone());
+        let same = |f: &crate::ui::forge::NewForm| f.source == source;
+        let in_front = self
+            .repo
+            .as_ref()
+            .is_some_and(|r| super::repo_key(r) == path);
+        if in_front && let Some(f) = self.new_request.as_mut().filter(|f| same(f)) {
+            f.restore(&kept);
+            f.as_started = kept.clone();
+        }
+        for tab in &mut self.tabs {
+            if tab.path.as_deref() == Some(path.as_str())
+                && let Some(f) = tab.new_request.form.as_mut().filter(|f| same(f))
+            {
+                f.restore(&kept);
+                f.as_started = kept.clone();
+            }
+        }
+        if show {
+            if in_front {
+                self.new_request = Some(form);
+            }
+            call.ok(format!(
+                "Git Raccoon shows the new request ({what}) for the person to check and open.{notes}"
+            ));
+        } else {
+            call.ok(format!(
+                "Kept for the person to check and open ({what}): it's under Not opened yet in Git Raccoon's sidebar. list_request_drafts shows what's waiting.{notes}"
+            ));
+        }
+    }
+
+    /// The new requests not opened yet in a repository.
+    fn request_drafts(&self, path: &str) -> String {
+        let repo = self.all_repos().find(|r| super::repo_key(r) == path);
+        let list: Vec<Value> = self
+            .settings
+            .unopened
+            .get(path)
+            .into_iter()
+            .flatten()
+            .map(|(branch, u)| {
+                json!({
+                    "branch": branch,
+                    "target": u.target,
+                    "title": u.title,
+                    "body": u.body,
+                    "draft": u.draft,
+                    "labels": u.labels,
+                    "reviewers": u.reviewers,
+                    "assignees": u.assignees,
+                    "delete_branch": u.remove_source,
+                    "squash": u.squash,
+                    "prepared_by": u.by,
+                    "branch_exists": repo.is_none_or(|r| r.refs.local.iter().any(|b| &b.name == branch)),
+                })
+            })
+            .collect();
+        serde_json::to_string_pretty(&json!({ "not_opened_yet": list })).unwrap_or_default()
     }
 
     /// What a change would do, to ask about: (what, more on it, risky, act).

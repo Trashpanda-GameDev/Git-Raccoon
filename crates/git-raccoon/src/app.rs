@@ -124,6 +124,16 @@ struct Tab {
     /// Its repository's path, once one is open (or opening).
     path: Option<String>,
     parked: Option<(Option<RepoView>, history::Scroll)>,
+    /// Its new request, while another tab is shown.
+    new_request: NewRequestParked,
+}
+
+/// A tab's new pull/merge request, and its work in the background.
+#[derive(Default)]
+struct NewRequestParked {
+    form: Option<crate::ui::forge::NewForm>,
+    post: Option<Task<Result<crate::forge::Request, String>>>,
+    choices: Option<Task<Result<crate::forge::Choices, String>>>,
 }
 
 /// How wide a side panel (the sidebar, the details) can be dragged: from
@@ -244,6 +254,7 @@ impl App {
                 id: 0,
                 path: None,
                 parked: None,
+                new_request: NewRequestParked::default(),
             }],
             active: 0,
             next_tab: 1,
@@ -753,6 +764,7 @@ impl App {
             id,
             path: None,
             parked: None,
+            new_request: NewRequestParked::default(),
         });
         let last = self.tabs.len() - 1;
         self.switch_tab(ctx, last);
@@ -765,9 +777,12 @@ impl App {
         }
         let current = (self.repo.take(), std::mem::take(&mut self.scroll));
         self.tabs[self.active].parked = Some(current);
+        self.tabs[self.active].new_request = self.take_new_request();
         let (repo, scroll) = self.tabs[i].parked.take().unwrap_or_default();
         self.repo = repo;
         self.scroll = scroll;
+        let parked = std::mem::take(&mut self.tabs[i].new_request);
+        self.put_new_request(parked);
         self.active = i;
         self.palette = None;
         self.update_title(ctx);
@@ -779,6 +794,7 @@ impl App {
             return;
         }
         if self.tabs.len() == 1 {
+            self.take_new_request();
             self.repo = None;
             self.scroll = history::Scroll::default();
             self.tabs[0].path = None;
@@ -796,6 +812,8 @@ impl App {
             let (repo, scroll) = self.tabs[next].parked.take().unwrap_or_default();
             self.repo = repo;
             self.scroll = scroll;
+            let parked = std::mem::take(&mut self.tabs[next].new_request);
+            self.put_new_request(parked);
             self.active = next;
         } else {
             self.tabs.remove(i);
@@ -804,6 +822,22 @@ impl App {
             }
         }
         self.update_title(ctx);
+    }
+
+    /// The shown tab's new request, taken away (to park it with its tab).
+    fn take_new_request(&mut self) -> NewRequestParked {
+        self.new_request_action = None;
+        NewRequestParked {
+            form: self.new_request.take(),
+            post: self.new_request_post.take(),
+            choices: self.new_request_choices.take(),
+        }
+    }
+
+    fn put_new_request(&mut self, parked: NewRequestParked) {
+        self.new_request = parked.form;
+        self.new_request_post = parked.post;
+        self.new_request_choices = parked.choices;
     }
 
     /// The window is always just "Git Raccoon": the tabs say which repository.
@@ -1488,6 +1522,13 @@ impl App {
                 .filter(|f| f.account.is_some())
                 .map(|f| f.project.kind.request().to_lowercase()),
         );
+        crate::ui::sidebar::set_request_kept(
+            self.settings
+                .unopened
+                .get(&repo_key(repo))
+                .map(|k| k.keys().cloned().collect())
+                .unwrap_or_default(),
+        );
         if let Some(f) = &mut repo.forge {
             f.poll();
             f.retry_when_due(ctx);
@@ -1588,13 +1629,19 @@ impl App {
             }
         }
         let mut create = false;
-        if form.pushing && !repo.op_running() {
+        // Pushed (or not), once the branches have reloaded: then it's
+        // opened. (Waiting while Push asks where to push to, too.)
+        if form.pushing && !repo.op_running() && !repo.is_refreshing() && repo.push_to.is_none() {
             form.pushing = false;
             if form.unpushed {
-                form.error = Some("pushing it didn't work".into());
+                form.error = Some(PUSH_FAILED.into());
             } else {
                 create = true;
             }
+        }
+        // Pushed some other way since: that's no longer so.
+        if !form.unpushed && form.error.as_deref() == Some(PUSH_FAILED) {
+            form.error = None;
         }
         if let Some(result) = self
             .new_request_post
@@ -1605,6 +1652,8 @@ impl App {
             form.sending = false;
             match result {
                 Ok(made) => {
+                    // Opened: no longer kept.
+                    forget_unopened(&mut self.settings.unopened, &repo_key(repo), &form.source);
                     self.new_request = None;
                     repo.forge_stale = true;
                     repo.deselect();
@@ -1620,9 +1669,15 @@ impl App {
             Some(NewAction::PushAndCreate) => {
                 form.pushing = true;
                 form.error = None;
-                match (&repo.forge, form.checked_out) {
-                    // Not checked out: push it by name.
-                    (Some(f), false) => {
+                // Not checked out, or new on the remote: pushed by name to
+                // the forge's remote, as its upstream (#144: not asking
+                // where, which the view took for a failed push).
+                let tracked =
+                    repo.refs.local.iter().any(|b| {
+                        b.name == form.source && b.upstream.as_ref().is_some_and(|u| !u.gone)
+                    });
+                match &repo.forge {
+                    Some(f) if !form.checked_out || !tracked => {
                         let op = Op::PushBranch {
                             remote: f.remote.clone(),
                             branch: form.source.clone(),
@@ -1639,7 +1694,47 @@ impl App {
                 self.new_request_choices = None;
                 return;
             }
+            Some(NewAction::Discard) => {
+                forget_unopened(&mut self.settings.unopened, &repo_key(repo), &form.source);
+                self.new_request = None;
+                self.new_request_post = None;
+                self.new_request_choices = None;
+                return;
+            }
+            Some(NewAction::ShowOpen(n)) => {
+                self.new_request = None;
+                self.new_request_post = None;
+                self.new_request_choices = None;
+                repo.deselect();
+                if let Some(f) = &mut repo.forge {
+                    f.open_request(ctx, n);
+                }
+                return;
+            }
             None => {}
+        }
+        // Kept as it's written: once it's changed, or when it was kept
+        // already. Changed here, it's no longer the agent's.
+        form.already = open_from(repo, &form.source);
+        let mut kept = form.kept();
+        if form.by.is_some() {
+            let mut was = form.as_started.clone();
+            was.by = None;
+            let mut now = kept.clone();
+            now.by = None;
+            if now != was {
+                form.by = None;
+                kept.by = None;
+            }
+        }
+        let list = self.settings.unopened.entry(repo_key(repo)).or_default();
+        if list.get(&form.source) != Some(&kept)
+            && (kept != form.as_started || list.contains_key(&form.source))
+        {
+            list.insert(form.source.clone(), kept);
+        }
+        if list.is_empty() {
+            self.settings.unopened.remove(&repo_key(repo));
         }
         if create {
             let Some(f) = &repo.forge else { return };
@@ -2051,7 +2146,24 @@ impl App {
         let now = settings::now();
 
         // Tabs.
-        let (list, active) = (self.tab_list(), self.active);
+        let (mut list, active) = (self.tab_list(), self.active);
+        // How many new requests wait in each tab's repository.
+        for (i, ((_, name), tab)) in list.iter_mut().zip(&self.tabs).enumerate() {
+            let repo = if i == self.active {
+                self.repo.as_ref()
+            } else {
+                tab.parked.as_ref().and_then(|p| p.0.as_ref())
+            };
+            let waiting = repo
+                .and_then(|r| self.settings.unopened.get(&repo_key(r)))
+                .map_or(0, std::collections::BTreeMap::len);
+            if waiting > 0 {
+                name.push_str(&format!(
+                    "  {} {waiting}",
+                    egui_phosphor::regular::NOTE_PENCIL
+                ));
+            }
+        }
         let tab_action = Panel::top("tabs")
             .frame(Frame::new().fill(theme::bg()).inner_margin(Margin {
                 left: 6,
@@ -2266,6 +2378,14 @@ impl App {
         if let Some(repo) = &mut self.repo
             && let Some((branch, shown)) = repo.offer_request.clone()
         {
+            // Its request is being written now: the offer goes.
+            if self
+                .new_request
+                .as_ref()
+                .is_some_and(|f| f.source == branch)
+            {
+                repo.offer_request = None;
+            }
             if !shown && !repo.op_running() {
                 let pushed = repo
                     .refs
@@ -2280,8 +2400,19 @@ impl App {
                 });
                 let signed_in = repo.forge.as_ref().is_some_and(|f| f.account.is_some());
                 let moved_on = repo.head_branch() != Some(branch.as_str());
+                // Being written already (#145): no need to offer one.
+                let writing = self
+                    .new_request
+                    .as_ref()
+                    .is_some_and(|f| f.source == branch)
+                    || self
+                        .settings
+                        .unopened
+                        .get(&repo_key(repo))
+                        .is_some_and(|k| k.contains_key(&branch));
                 if pushed {
-                    repo.offer_request = (signed_in && !has_one).then(|| (branch.clone(), true));
+                    repo.offer_request =
+                        (signed_in && !has_one && !writing).then(|| (branch.clone(), true));
                 } else if self.error.is_some() || moved_on {
                     // The push didn't work (or it's moot now).
                     repo.offer_request = None;
@@ -2314,7 +2445,7 @@ impl App {
                 match chosen {
                     Some(true) => {
                         repo.offer_request = None;
-                        self.new_request = new_form(repo, Some(&branch));
+                        self.new_request = new_form(repo, Some(&branch), &self.settings.unopened);
                     }
                     Some(false) => repo.offer_request = None,
                     None => {}
@@ -2470,6 +2601,22 @@ impl App {
                         .unwrap_or_default();
                     let before = collapsed.len();
                     let solo = repo.solo_marks();
+                    let showing = self.new_request.as_ref().map(|f| f.source.as_str());
+                    let unopened: Vec<sidebar::Unopened> = self
+                        .settings
+                        .unopened
+                        .get(&repo_key(repo))
+                        .into_iter()
+                        .flatten()
+                        .map(|(branch, u)| sidebar::Unopened {
+                            branch: branch.clone(),
+                            title: u.title.clone(),
+                            target: u.target.clone(),
+                            by: u.by.clone(),
+                            gone: !repo.refs.local.iter().any(|b| &b.name == branch),
+                            showing: showing == Some(branch.as_str()),
+                        })
+                        .collect();
                     let shown = sidebar::show(
                         ui,
                         &repo.refs,
@@ -2484,6 +2631,7 @@ impl App {
                             web: &repo.web,
                             hidden: &hidden,
                             pinned: &pinned,
+                            unopened: &unopened,
                         },
                     );
                     // Toggling adds or removes one, so the count tells.
@@ -2548,7 +2696,13 @@ impl App {
                     }
                 }
                 Some(sidebar::Action::NewRequest(from)) => {
-                    self.new_request = new_form(repo, from.as_deref());
+                    self.new_request = new_form(repo, from.as_deref(), &self.settings.unopened);
+                }
+                Some(sidebar::Action::DiscardRequest(branch)) => {
+                    self.new_request = new_form(repo, Some(&branch), &self.settings.unopened);
+                    if let Some(f) = &mut self.new_request {
+                        f.discarding = true;
+                    }
                 }
                 Some(sidebar::Action::Terminal(dir)) => {
                     if let Err(why) = crate::terminal::open(&dir, &self.settings.terminal) {
@@ -3319,7 +3473,13 @@ impl App {
                     }
                     Some(history::Click::Working) => repo.select_working(),
                     Some(history::Click::Branch(sidebar::Action::NewRequest(from))) => {
-                        self.new_request = new_form(repo, from.as_deref());
+                        self.new_request = new_form(repo, from.as_deref(), &self.settings.unopened);
+                    }
+                    Some(history::Click::Branch(sidebar::Action::DiscardRequest(branch))) => {
+                        self.new_request = new_form(repo, Some(&branch), &self.settings.unopened);
+                        if let Some(f) = &mut self.new_request {
+                            f.discarding = true;
+                        }
                     }
                     Some(history::Click::Branch(action)) => repo_action(repo, &ctx, action),
                     Some(history::Click::NewBranch { id, label }) => repo.new_branch(id, label),
@@ -3880,6 +4040,7 @@ fn repo_action(repo: &mut RepoView, ctx: &egui::Context, action: sidebar::Action
         | sidebar::Action::SignInToForge
         | sidebar::Action::TryForgeAgain
         | sidebar::Action::NewRequest(_)
+        | sidebar::Action::DiscardRequest(_)
         | sidebar::Action::LoadMore(_)
         | sidebar::Action::Pin(..)
         | sidebar::Action::ToggleSection(_)
@@ -3999,7 +4160,11 @@ fn start_making(
     }
 }
 
-fn new_form(repo: &RepoView, branch: Option<&str>) -> Option<crate::ui::forge::NewForm> {
+fn new_form(
+    repo: &RepoView,
+    branch: Option<&str>,
+    unopened: &Unopened,
+) -> Option<crate::ui::forge::NewForm> {
     let forge = repo.forge.as_ref()?;
     let source = match branch {
         Some(b) => b.to_string(),
@@ -4063,10 +4228,56 @@ fn new_form(repo: &RepoView, branch: Option<&str>) -> Option<crate::ui::forge::N
         tab: crate::ui::forge::NewTab::default(),
         sending: false,
         error: None,
+        by: None,
+        already: None,
+        discarding: false,
+        gone: local.is_none(),
+        as_started: Default::default(),
     };
     compare_form(repo, &mut form);
     form.fill();
+    // As it was left, when it was started before.
+    if let Some(kept) = unopened
+        .get(&repo_key(repo))
+        .and_then(|k| k.get(&form.source))
+    {
+        form.restore(kept);
+    }
+    form.as_started = form.kept();
+    form.already = open_from(repo, &form.source);
     Some(form)
+}
+
+/// Why a new request wasn't opened, when pushing its branch didn't work.
+const PUSH_FAILED: &str = "pushing it didn't work";
+
+/// Where a repository's settings are kept (its path, without a slash at
+/// the end).
+fn repo_key(repo: &RepoView) -> String {
+    repo.path().trim_end_matches(['/', '\\']).to_string()
+}
+
+/// No longer keeps the new request from `branch` (opened, or thrown away).
+fn forget_unopened(unopened: &mut Unopened, repo: &str, branch: &str) {
+    if let Some(list) = unopened.get_mut(repo) {
+        list.remove(branch);
+        if list.is_empty() {
+            unopened.remove(repo);
+        }
+    }
+}
+
+/// The new requests not opened yet: by repository path, then branch.
+type Unopened = std::collections::BTreeMap<
+    String,
+    std::collections::BTreeMap<String, crate::settings::Unopened>,
+>;
+
+/// The request open from `branch`, when the forge's list has one.
+fn open_from(repo: &RepoView, branch: &str) -> Option<u64> {
+    let f = repo.forge.as_ref()?;
+    let list = f.requests.as_ref()?.as_ref().ok()?;
+    list.iter().find(|r| r.source == branch).map(|r| r.number)
 }
 
 /// What the new request's branch has for its target, and whether it's

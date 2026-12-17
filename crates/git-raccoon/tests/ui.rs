@@ -4690,7 +4690,7 @@ fn shows_merge_requests_and_issues_from_a_self_managed_gitlab() {
     // (Merged into main already, so it's named after the branch.)
     assert_eq!((form.title.as_str(), form.commits.len()), ("Graph", 0));
     screenshot(&mut h, "79-request-from-branch");
-    h.get_by_label("Cancel").click();
+    h.get_by_role_and_label(Role::Button, "Close").click();
     h.run_ok();
     // An agent fills in the boxes too: a draft, and what happens when
     // it's merged (#137).
@@ -4705,7 +4705,104 @@ fn shows_merge_requests_and_issues_from_a_self_managed_gitlab() {
         (form.draft, form.remove_source, form.squash),
         (true, true, true)
     );
-    h.get_by_label("Cancel").click();
+    assert_eq!(form.by.as_deref(), Some("Test Agent"));
+    // Kept for its branch until it's opened (#139): closing keeps it, and
+    // it's under Not opened yet (#140).
+    let kept = |h: &Harness<'_, App>, branch: &str| -> Option<git_raccoon::settings::Unopened> {
+        h.state()
+            .settings()
+            .unopened
+            .values()
+            .find_map(|k| k.get(branch).cloned())
+    };
+    assert_eq!(
+        kept(&h, "cache").map(|k| k.title),
+        Some("Faster start".into())
+    );
+    h.get_by_role_and_label(Role::Button, "Close").click();
+    h.run_ok();
+    assert!(h.state().new_request_form().is_none());
+    h.get_by_label("Not opened yet: Faster start").click();
+    h.run_ok();
+    let form = h.state().new_request_form().unwrap();
+    assert_eq!(
+        (form.source.as_str(), form.title.as_str(), form.draft),
+        ("cache", "Faster start", true)
+    );
+    h.get_by_label_contains("Prepared by Test Agent. Check it, then open it.");
+    screenshot(&mut h, "79e-request-kept");
+    // Changed here, it's no longer the agent's.
+    h.get_by_label("Request title").click();
+    h.key_press_modifiers(egui::Modifiers::COMMAND, Key::A);
+    h.get_by_label("Request title")
+        .type_text("Faster start, kept");
+    h.run_ok();
+    assert_eq!(
+        h.state().new_request_form().unwrap().title,
+        "Faster start, kept"
+    );
+    let k = kept(&h, "cache").unwrap();
+    assert_eq!((k.title.as_str(), k.by), ("Faster start, kept", None));
+    // Its own tab's (#141): another tab shows none, and coming back it's there.
+    let ctx = h.ctx.clone();
+    h.state_mut().new_tab(&ctx);
+    h.run_ok();
+    assert!(h.state().new_request_form().is_none());
+    h.state_mut().close_tab(&ctx, 1);
+    h.run_ok();
+    assert_eq!(
+        h.state().new_request_form().map(|f| f.title.as_str()),
+        Some("Faster start, kept")
+    );
+    // Discard… asks, then throws it away.
+    h.get_by_label("Discard…").click();
+    h.run_ok();
+    h.get_by_role_and_label(Role::Button, "Discard").click();
+    h.run_ok();
+    assert!(h.state().new_request_form().is_none());
+    assert!(kept(&h, "cache").is_none());
+    // An agent prepares one without showing it (#142), and lists it.
+    let (done, error) = agent.call(
+        &mut h,
+        "start_request",
+        serde_json::json!({ "branch": "fix/ui/toolbar-glitch", "title": "Toolbar", "show": false }),
+    );
+    assert!(!error && done.contains("Not opened yet"), "{done}");
+    assert!(h.state().new_request_form().is_none(), "not shown");
+    let (list, error) = agent.call(&mut h, "list_request_drafts", serde_json::json!({}));
+    assert!(
+        !error
+            && list.contains("\"branch\": \"fix/ui/toolbar-glitch\"")
+            && list.contains("\"Toolbar\""),
+        "{list}"
+    );
+    let (_, error) = agent.call(
+        &mut h,
+        "start_request",
+        serde_json::json!({ "branch": "nowhere" }),
+    );
+    assert!(error, "no such branch");
+    // Its branch's menu continues it, or throws it away. (Filtered, so its
+    // row is in view.)
+    h.state_mut().repo_mut().unwrap().sidebar_filter = "toolbar".into();
+    h.run_ok();
+    screenshot(&mut h, "79f-request-not-opened-yet");
+    h.get_by_label("toolbar-glitch").click_secondary();
+    h.run_ok();
+    h.get_by_label("Continue the merge request…").click();
+    h.run_ok();
+    assert_eq!(h.state().new_request_form().unwrap().title, "Toolbar");
+    h.key_press(Key::Escape);
+    h.run_ok();
+    assert!(kept(&h, "fix/ui/toolbar-glitch").is_some(), "Esc keeps it");
+    h.get_by_label("toolbar-glitch").click_secondary();
+    h.run_ok();
+    h.get_by_label("Discard its merge request…").click();
+    h.run_ok();
+    h.get_by_role_and_label(Role::Button, "Discard").click();
+    h.run_ok();
+    assert!(kept(&h, "fix/ui/toolbar-glitch").is_none());
+    h.state_mut().repo_mut().unwrap().sidebar_filter.clear();
     h.run_ok();
     // One with something new: its commits and the files it changes.
     h.get_by_label("toolbar-glitch").click_secondary();
@@ -4738,7 +4835,7 @@ fn shows_merge_requests_and_issues_from_a_self_managed_gitlab() {
         "pushing doesn't need it checked out"
     );
     screenshot(&mut h, "79c-request-files");
-    h.get_by_label("Cancel").click();
+    h.get_by_role_and_label(Role::Button, "Close").click();
     h.run_ok();
 
     // Pushing a new branch offers to open a request for it. (Pushes go
@@ -4772,8 +4869,49 @@ fn shows_merge_requests_and_issues_from_a_self_managed_gitlab() {
     h.run_ok();
     assert_eq!(h.state().new_request_form().unwrap().source, "fresh");
     assert!(h.state().repo().unwrap().offer_request.is_none());
-    h.get_by_label("Cancel").click();
+    h.get_by_role_and_label(Role::Button, "Close").click();
     h.run_ok();
+
+    // A branch not on the remote yet: Push and open pushes it there (as
+    // its upstream) without asking where, then opens it (#144); no offer
+    // to open one meanwhile (#145).
+    git(&sample, &["checkout", "-q", "-b", "newer"]);
+    h.key_press(Key::F5);
+    wait_for(&mut h, "the new branch", |app| {
+        head_branch(app).as_deref() == Some("newer")
+    });
+    h.get_by_label("New merge request").click();
+    h.run_ok();
+    assert_eq!(h.state().new_request_form().unwrap().source, "newer");
+    let posts = |seen: &Seen| {
+        seen.lock()
+            .unwrap()
+            .iter()
+            .filter(|(r, _)| r == &format!("POST {api}/merge_requests"))
+            .count()
+    };
+    let before = posts(&seen);
+    h.get_by_label("Push and open").click();
+    h.run_ok();
+    assert!(
+        h.state().repo().unwrap().push_to.is_none(),
+        "doesn't ask where"
+    );
+    wait_for(&mut h, "pushed and opened", |_| posts(&seen) > before);
+    wait_for(&mut h, "the request shown", |app| {
+        app.new_request_form().is_none()
+    });
+    assert!(h.state().repo().unwrap().offer_request.is_none());
+    let upstream = std::process::Command::new("git")
+        .args(["rev-parse", "--abbrev-ref", "newer@{upstream}"])
+        .current_dir(sample.path())
+        .output()
+        .unwrap();
+    assert_eq!(
+        String::from_utf8_lossy(&upstream.stdout).trim(),
+        "origin/newer",
+        "pushed as its upstream"
+    );
 
     // Signing in with a token, through the window.
     press(&mut h, egui::Modifiers::COMMAND, Key::Comma);

@@ -524,9 +524,11 @@ pub fn tools() -> Value {
         tool(
             "start_request",
             "Start a pull/merge request",
-            "Opens Git Raccoon's new pull/merge request view for the branch checked out, filled in with a title, description, labels, reviewers and assignees, whether it's a draft, and (GitLab) whether its branch is deleted and its commits squashed when it's merged, for the person to check and open.",
+            "Prepares a new pull/merge request for a branch (the one checked out unless `branch` says), for the person to check and open: its title, description, labels, reviewers and assignees, whether it's a draft, and (GitLab) whether its branch is deleted and its commits squashed when it's merged. Only what's given is filled in: a request already started for the branch keeps the rest. It's kept for the branch until it's opened (under Not opened yet in the sidebar), so several can be prepared side by side; with `show` false it isn't brought to the front. Opening it is the person's step.",
             json!({
                 "repository": repo,
+                "branch": { "type": "string", "description": "The local branch it's from (default: the one checked out)." },
+                "show": { "type": "boolean", "description": "Show it to the person now (default true); false keeps it under Not opened yet." },
                 "title": { "type": "string" },
                 "body": { "type": "string", "description": "The description, in Markdown." },
                 "target": { "type": "string", "description": "The branch it goes into (default: the project's default)." },
@@ -537,6 +539,14 @@ pub fn tools() -> Value {
                 "delete_branch": { "type": "boolean", "description": "GitLab: delete its branch when it's merged." },
                 "squash": { "type": "boolean", "description": "GitLab: squash its commits when it's merged." },
             }),
+            &[],
+            &read
+        ),
+        tool(
+            "list_request_drafts",
+            "Requests not opened yet",
+            "The new pull/merge requests prepared but not opened yet in a repository (by you, another agent or the person), one per branch: what each has, who prepared it, and whether its branch still exists. start_request with its `branch` changes one.",
+            json!({ "repository": repo }),
             &[],
             &read
         ),

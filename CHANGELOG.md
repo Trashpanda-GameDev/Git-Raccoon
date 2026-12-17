@@ -3,6 +3,14 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 1.0.4
+
+- **New requests are kept until they're opened** (#138): one for each branch, so you can work on several pull/merge requests, close one and pick it up later, even after a restart. **Close** (or Esc) keeps it; **Discard…** throws it away, after asking. Kept ones are under **Not opened yet** at the top of the sidebar's requests, their branches marked ✎, and a branch's menu offers *Continue the merge request…*. It says when a request is already open from the branch, and when the branch is gone.
+- **Each tab has its own new request**, as it was left when you switch back; a tab's name shows how many are waiting there.
+- **Push and open works for a new branch** (#144): it pushes the branch to the forge's remote, as its upstream, and opens the request, instead of asking where to push and then saying "pushing it didn't work".
+- **No "Open a merge request…" bar for a branch whose request you're already writing** (#145).
+- **Agents prepare requests side by side**: *start_request* takes any `branch`, and `show: false` to prepare it without bringing it to the front; *list_request_drafts* lists what's waiting. They're tagged with the agent's name until you change them, and opening one stays your step.
+
 ## 1.0.3
 
 - **No more flickering on some Windows PCs**: with two graphics cards, the window could flicker all over, parts of it showing old or black patches, because it drew through Vulkan on the integrated card. On Windows it now draws through DirectX 12 (still on the integrated card, to save battery). Setting `WGPU_BACKEND` still picks one yourself.
