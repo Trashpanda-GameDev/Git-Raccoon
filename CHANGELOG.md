@@ -3,6 +3,10 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 1.0.3
+
+- **No more flickering on some Windows PCs**: with two graphics cards, the window could flicker all over, parts of it showing old or black patches, because it drew through Vulkan on the integrated card. On Windows it now draws through DirectX 12 (still on the integrated card, to save battery). Setting `WGPU_BACKEND` still picks one yourself.
+
 ## 1.0.2
 
 - **Agents tick a new request's boxes too** (#137): *start_request* can make it a draft, and on GitLab delete its branch and squash its commits when it's merged, as the boxes under the description do.

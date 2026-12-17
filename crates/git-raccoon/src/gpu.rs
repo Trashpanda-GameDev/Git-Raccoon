@@ -23,14 +23,65 @@ const IN_A_ROW: u64 = 10 * 60;
 /// A Git client needs no more, it saves battery, and a laptop's discrete
 /// card powering up and down is a common way to lose the device.
 /// `WGPU_POWER_PREF` still decides when it's set.
+///
+/// On Windows it also draws through DirectX 12 rather than Vulkan when both
+/// are there: Vulkan on the integrated card, with the screen on the other
+/// one, can show frames half drawn, flickering all over. DirectX 12
+/// is how Windows itself shows windows. `WGPU_BACKEND` still decides when
+/// it's set.
 pub fn options() -> eframe::egui_wgpu::WgpuConfiguration {
     let mut options = eframe::egui_wgpu::WgpuConfiguration::default();
-    if std::env::var_os("WGPU_POWER_PREF").is_none()
-        && let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup
-    {
-        setup.power_preference = wgpu::PowerPreference::LowPower;
+    if let eframe::egui_wgpu::WgpuSetup::CreateNew(setup) = &mut options.wgpu_setup {
+        if std::env::var_os("WGPU_POWER_PREF").is_none() {
+            setup.power_preference = wgpu::PowerPreference::LowPower;
+        }
+        if cfg!(windows) && std::env::var_os("WGPU_BACKEND").is_none() {
+            let low = setup.power_preference == wgpu::PowerPreference::LowPower;
+            setup.native_adapter_selector = Some(std::sync::Arc::new(move |adapters, surface| {
+                let found: Vec<_> = adapters
+                    .iter()
+                    .map(|a| {
+                        let info = a.get_info();
+                        let fits = surface.is_none_or(|s| a.is_surface_supported(s));
+                        (info.backend, info.device_type, fits)
+                    })
+                    .collect();
+                pick(&found, low, true)
+                    .map(|i| adapters[i].clone())
+                    .ok_or_else(|| "no graphics adapter can draw to the window".to_string())
+            }));
+        }
     }
     options
+}
+
+/// Which adapter to draw with, of (backend, kind, can draw to the window):
+/// one that can, on the kind of card asked for, then (on Windows) through
+/// DirectX 12 before Vulkan, before OpenGL.
+fn pick(
+    adapters: &[(wgpu::Backend, wgpu::DeviceType, bool)],
+    low_power: bool,
+    windows: bool,
+) -> Option<usize> {
+    use wgpu::{Backend, DeviceType};
+    let kind = |t: DeviceType| match (t, low_power) {
+        (DeviceType::IntegratedGpu, true) | (DeviceType::DiscreteGpu, false) => 0,
+        (DeviceType::IntegratedGpu | DeviceType::DiscreteGpu, _) => 1,
+        (DeviceType::VirtualGpu | DeviceType::Other, _) => 2,
+        (DeviceType::Cpu, _) => 3,
+    };
+    let backend = |b: Backend| match b {
+        Backend::Dx12 if windows => 0,
+        Backend::Vulkan | Backend::Metal => 1,
+        Backend::Gl => 3,
+        _ => 2,
+    };
+    adapters
+        .iter()
+        .enumerate()
+        .filter(|(_, (_, _, fits))| *fits)
+        .min_by_key(|(_, (b, t, _))| (kind(*t), backend(*b)))
+        .map(|(i, _)| i)
 }
 
 /// Notices when the graphics device is lost.
@@ -123,6 +174,27 @@ mod tests {
         assert!(!is_loss(
             "index out of bounds: the len is 3 but the index is 7"
         ));
+    }
+
+    #[test]
+    fn draws_through_directx_12_on_windows() {
+        use wgpu::{Backend::*, DeviceType::*};
+        // A laptop: Vulkan listed first, on both cards.
+        let laptop = [
+            (Vulkan, DiscreteGpu, true),
+            (Vulkan, IntegratedGpu, true),
+            (Dx12, DiscreteGpu, true),
+            (Dx12, IntegratedGpu, true),
+            (Gl, IntegratedGpu, true),
+        ];
+        assert_eq!(pick(&laptop, true, true), Some(3), "DirectX 12, integrated");
+        assert_eq!(pick(&laptop, false, true), Some(2), "DirectX 12, discrete");
+        // Without DirectX 12 on the card asked for: still that card.
+        assert_eq!(pick(&laptop[..3], true, true), Some(1));
+        // Only one that can draw to the window.
+        let one = [(Dx12, IntegratedGpu, false), (Vulkan, DiscreteGpu, true)];
+        assert_eq!(pick(&one, true, true), Some(1));
+        assert_eq!(pick(&[(Dx12, IntegratedGpu, false)], true, true), None);
     }
 
     #[test]
