@@ -1950,7 +1950,7 @@ dependencies = [
 
 [[package]]
 name = "git-raccoon"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "alacritty_terminal",
  "chrono",
@@ -1982,7 +1982,7 @@ dependencies = [
 
 [[package]]
 name = "git-raccoon-core"
-version = "1.0.4"
+version = "1.0.5"
 dependencies = [
  "chrono",
  "git2",
