@@ -516,6 +516,10 @@ It covers commits, amends, checkouts, merges, rebases, cherry-picks, reverts, re
 - **Tabs:** each repository opens in its own tab. Ctrl+T opens one, Ctrl+W closes it, Ctrl+Tab switches. Drag tabs to reorder them.
 - **Submodules:** listed in the sidebar. Right-click to open one in a tab, or update it. **+** adds one: give its URL, and the folder to put it in. It's cloned there and staged with `.gitmodules`, ready to commit.
 - **Worktrees** (extra working folders of the same repository): **+** adds one; right-click to open or remove it.
+  - **A branch checked out in another worktree** is marked in the sidebar (point at it for where). Git keeps a branch in one worktree at a time, so checking it out here offers **Open that worktree**, or **Check out its commit here** (without the branch).
+  - **Removing a worktree is safe**: first it says what would go (changes not committed, links inside it, other repositories inside it), then its folder goes to the Recycle Bin (the Trash on macOS and Linux), so it can be put back. Its branch and commits stay.
+  - **Links inside it are never followed**: `npm link`, workspaces, pnpm and `file:` dependencies put links (junctions, on Windows) in `node_modules`, often to the main repository. They're removed as links; what they point to is never touched.
+  - **What must stay is never removed with it**: a worktree whose folder holds the main repository, another worktree, or a repository open in a tab can't be removed, and a new worktree can't be made in a folder that holds the repository or another worktree.
 - **Git LFS:** repositories using it show an *LFS* badge (amber if git-lfs isn't installed).
 
 ## AI agents

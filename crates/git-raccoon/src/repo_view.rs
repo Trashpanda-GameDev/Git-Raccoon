@@ -442,9 +442,15 @@ pub enum Op {
         branch: String,
         new: bool,
     },
+    /// Open a repository (a worktree) in a tab: not Git's, the app's.
+    OpenFolder(String),
+    /// Remove a worktree safely (see `worktree_removal`): its links cut,
+    /// its folder to the Recycle Bin, or deleted (`permanently`); `keep`:
+    /// repositories open in other tabs, never removed with it.
     RemoveWorktree {
         folder: String,
-        force: bool,
+        keep: Vec<String>,
+        permanently: bool,
     },
     /// Merge a branch (local, or remote like "origin/main") into HEAD.
     Merge {
@@ -784,7 +790,22 @@ impl Op {
                 branch,
                 new,
             } => modules::add_worktree(path, &folder, &branch, new, "HEAD"),
-            Op::RemoveWorktree { folder, force } => modules::remove_worktree(path, &folder, force),
+            // Handled by `RepoView::run` before it gets here.
+            Op::OpenFolder(_) => Ok(()),
+            Op::RemoveWorktree {
+                folder,
+                keep,
+                permanently,
+            } => git_raccoon_core::worktree_removal::remove(
+                path,
+                &folder,
+                &keep,
+                if permanently {
+                    git_raccoon_core::worktree_removal::Discard::Permanently
+                } else {
+                    git_raccoon_core::worktree_removal::Discard::RecycleBin
+                },
+            ),
             Op::Merge { branch, mode } => merge::merge(path, &branch, mode).map(drop),
             Op::Continue => merge::continue_op(path),
             Op::Abort => merge::abort(path),
@@ -871,6 +892,7 @@ impl Op {
             Op::AddSubmodule { .. } => "add the submodule",
             Op::AddWorktree { .. } => "add the worktree",
             Op::RemoveWorktree { .. } => "remove the worktree",
+            Op::OpenFolder(_) => "open the worktree",
             Op::Merge { .. } => "merge",
             Op::Continue => "continue",
             Op::Skip => "skip the commit",
@@ -1815,6 +1837,11 @@ pub struct RepoView {
     /// A branch just pushed to the remote for the first time, to offer a
     /// pull/merge request for (once the push is done: then `true`).
     pub offer_request: Option<(String, bool)>,
+    /// Repositories open in other tabs (kept up to date by the app): never
+    /// removed with a worktree.
+    pub open_elsewhere: Vec<String>,
+    /// What removing a worktree would take, being checked.
+    removal_check: Option<Task<Result<git_raccoon_core::worktree_removal::Plan, String>>>,
     committing: Option<Task<Result<Option<Undoable>, String>>>,
     /// Who hears how the operation or commit running now went (an agent's):
     /// `Ok` or Git's error.
@@ -1985,6 +2012,8 @@ impl RepoView {
             used_proposal: None,
             open_when_done: None,
             offer_request: None,
+            open_elsewhere: Vec::new(),
+            removal_check: None,
             committing: None,
             report: None,
             commit_for_agent: false,
@@ -2262,6 +2291,10 @@ impl RepoView {
 
     /// Starts an operation unless one is already running.
     pub fn run(&mut self, ctx: &egui::Context, op: Op) {
+        if let Op::OpenFolder(path) = op {
+            self.open_request = Some(path);
+            return;
+        }
         if self.op.is_some() {
             return;
         }
@@ -2523,9 +2556,50 @@ impl RepoView {
     }
 
     pub fn checkout(&mut self, ctx: &egui::Context, name: String) {
-        if self.head_branch() != Some(name.as_str()) {
-            self.run(ctx, Op::Checkout(name));
+        if self.head_branch() == Some(name.as_str()) {
+            return;
         }
+        // Git keeps a branch in one worktree at a time: when another has
+        // it, it's opened there instead, or its commit checked out here.
+        if let Some(w) = self
+            .extras
+            .worktrees
+            .iter()
+            .find(|w| !w.current && w.branch.as_deref() == Some(name.as_str()))
+        {
+            let folder = w.path.rsplit(['/', '\\']).next().unwrap_or(&w.path);
+            let mut choices = Vec::new();
+            if !w.missing {
+                choices.push((
+                    "Open that worktree".to_string(),
+                    false,
+                    Op::OpenFolder(w.path.clone()),
+                ));
+            }
+            if let Some(id) = self
+                .refs
+                .local
+                .iter()
+                .find(|b| b.name == name)
+                .map(|b| b.target.clone())
+            {
+                choices.push((
+                    "Check out its commit here".to_string(),
+                    false,
+                    Op::CheckoutDetached(id),
+                ));
+            }
+            self.dialog = Some(Dialog::Choice {
+                title: format!("{name} is checked out in the worktree {folder}"),
+                body: format!(
+                    "It's in {}. Git keeps a branch in one worktree at a time.\n\nOpen that worktree to work on it there, or check out its commit here, without the branch (commits made here won't be on {name}).",
+                    w.path
+                ),
+                choices,
+            });
+            return;
+        }
+        self.run(ctx, Op::Checkout(name));
     }
 
     /// Opens the new-branch dialog for a start point.
@@ -3267,19 +3341,19 @@ impl RepoView {
         });
     }
 
-    pub fn confirm_remove_worktree(&mut self, folder: String) {
-        self.dialog = Some(Dialog::Confirm {
+    /// Asks before removing a worktree: what's in it is checked first (in
+    /// the background), then what would go is said, or why it can't.
+    pub fn confirm_remove_worktree(&mut self, ctx: &egui::Context, folder: String) {
+        self.dialog = Some(Dialog::Choice {
             title: "Remove this worktree?".into(),
-            body: format!(
-                "Deletes the folder {folder}. Its branch and commits stay in the repository."
-            ),
-            button: "Remove worktree".into(),
-            danger: true,
-            op: Op::RemoveWorktree {
-                folder,
-                force: false,
-            },
+            body: format!("Checking what's in {folder}…"),
+            choices: Vec::new(),
         });
+        let (path, keep) = (self.path().to_string(), self.open_elsewhere.clone());
+        self.removal_check = Some(Task::spawn(ctx, move || {
+            git_raccoon_core::worktree_removal::plan(&path, &folder, &keep)
+                .map_err(|e| e.to_string())
+        }));
     }
 
     /// Opens the dialog to add a remote, or edit `name`.
@@ -3488,23 +3562,27 @@ impl RepoView {
         match (error, op) {
             (Error::Cancelled, _) => true,
             (
-                Error::Dirty(_),
+                Error::Trash(why),
                 Op::RemoveWorktree {
                     folder,
-                    force: false,
+                    keep,
+                    permanently: false,
                 },
             ) => {
-                self.dialog = Some(Dialog::Confirm {
-                    title: "This worktree has uncommitted changes".into(),
+                self.dialog = Some(Dialog::Choice {
+                    title: format!("The {} couldn't take this worktree", recycle_bin()),
                     body: format!(
-                        "{folder} has changes that aren't committed anywhere. Removing it anyway deletes them; its branch and commits stay."
+                        "{why}\n\nNothing was removed. Deleting {folder} permanently can't be undone (its links are still only cut, never followed; its branch and commits stay)."
                     ),
-                    button: "Remove anyway".into(),
-                    danger: true,
-                    op: Op::RemoveWorktree {
-                        folder: folder.clone(),
-                        force: true,
-                    },
+                    choices: vec![(
+                        "Delete it permanently".into(),
+                        true,
+                        Op::RemoveWorktree {
+                            folder: folder.clone(),
+                            keep: keep.clone(),
+                            permanently: true,
+                        },
+                    )],
                 });
                 true
             }
@@ -3816,6 +3894,14 @@ impl RepoView {
 
     /// Polls background work; call once per frame.
     pub fn poll(&mut self, ctx: &egui::Context) {
+        // What removing a worktree would take: asked about, unless the
+        // question was cancelled meanwhile.
+        if let Some(result) = self.removal_check.as_ref().and_then(Task::poll) {
+            self.removal_check = None;
+            if self.dialog.is_some() {
+                self.dialog = Some(removal_dialog(result, self.open_elsewhere.clone()));
+            }
+        }
         // Finding the commit that broke something: Git's state, and the
         // work going on.
         let searching = self.status.as_ref().is_some_and(|s| {
@@ -4528,5 +4614,96 @@ fn with_forecast(body: String, forecast: &str) -> String {
         body
     } else {
         format!("{body}\n\n{forecast}")
+    }
+}
+
+/// What the system's bin is called.
+fn recycle_bin() -> &'static str {
+    if cfg!(windows) {
+        "Recycle Bin"
+    } else {
+        "Trash"
+    }
+}
+
+/// The question before removing a worktree: what would go, or why it can't.
+fn removal_dialog(
+    plan: Result<git_raccoon_core::worktree_removal::Plan, String>,
+    keep: Vec<String>,
+) -> Dialog {
+    let plan = match plan {
+        Ok(p) => p,
+        Err(e) => {
+            return Dialog::Choice {
+                title: "This worktree can't be removed".into(),
+                body: format!("Couldn't check what's in it: {e}. Nothing was removed."),
+                choices: Vec::new(),
+            };
+        }
+    };
+    if let Some(why) = &plan.refused {
+        return Dialog::Choice {
+            title: "This worktree can't be removed".into(),
+            body: format!("{why}\n\nNothing was removed."),
+            choices: Vec::new(),
+        };
+    }
+    // A few names, and how many more.
+    let some = |list: &[String]| {
+        let mut text = list.iter().take(4).cloned().collect::<Vec<_>>().join(", ");
+        if list.len() > 4 {
+            text.push_str(&format!(" and {} more", list.len() - 4));
+        }
+        text
+    };
+    let bin = recycle_bin();
+    let mut body = format!("Moves {} to the {bin}", plan.folder);
+    match &plan.branch {
+        Some(b) => body.push_str(&format!(". Its branch, {b}, and its commits stay.")),
+        None => body.push_str(". Its commits stay."),
+    }
+    if !plan.changed.is_empty() || !plan.untracked.is_empty() {
+        let mut parts = Vec::new();
+        if !plan.changed.is_empty() {
+            parts.push(format!("changed {}", some(&plan.changed)));
+        }
+        if !plan.untracked.is_empty() {
+            parts.push(format!("untracked {}", some(&plan.untracked)));
+        }
+        body.push_str(&format!(
+            "\n\nNot committed, and going to the {bin} with it: {}.",
+            parts.join("; ")
+        ));
+    }
+    if !plan.ignored.is_empty() {
+        body.push_str(&format!("\n\nIgnored by Git: {}.", some(&plan.ignored)));
+    }
+    if !plan.links.is_empty() {
+        body.push_str("\n\nLinks inside it are removed as links; what they point to stays:");
+        for (link, to) in plan.links.iter().take(5) {
+            body.push_str(&format!("\n  {link}, a link to {to}"));
+        }
+        if plan.links.len() > 5 {
+            body.push_str(&format!("\n  and {} more", plan.links.len() - 5));
+        }
+    }
+    if !plan.nested.is_empty() {
+        body.push_str(&format!(
+            "\n\nOther Git repositories inside it go with it: {}.",
+            some(&plan.nested)
+        ));
+    }
+    Dialog::Choice {
+        title: "Remove this worktree?".into(),
+        body,
+        choices: vec![(
+            format!("Move to the {bin}"),
+            true,
+            Op::RemoveWorktree {
+                folder: plan.folder.clone(),
+                keep,
+                permanently: false,
+            },
+        )],
     }
 }

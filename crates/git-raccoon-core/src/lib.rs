@@ -40,6 +40,7 @@ pub mod watch;
 pub mod why;
 pub mod words;
 pub mod working;
+pub mod worktree_removal;
 
 pub use error::{Error, Result};
 

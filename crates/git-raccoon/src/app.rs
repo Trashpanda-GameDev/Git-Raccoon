@@ -1474,7 +1474,15 @@ impl App {
             self.open(ctx, folder);
             return;
         }
+        // Repositories open in other tabs: never removed with a worktree.
+        let elsewhere: Vec<String> = self
+            .tabs
+            .iter()
+            .filter_map(|t| t.parked.as_ref().and_then(|p| p.0.as_ref()))
+            .map(|r| r.path().to_string())
+            .collect();
         let Some(repo) = &mut self.repo else { return };
+        repo.open_elsewhere = elsewhere;
         let remotes: Vec<(String, Option<String>)> = repo
             .refs
             .remotes
@@ -4040,7 +4048,7 @@ fn repo_action(repo: &mut RepoView, ctx: &egui::Context, action: sidebar::Action
         sidebar::Action::UpdateSubmodule(p) => repo.run(ctx, Op::UpdateSubmodule(p)),
         sidebar::Action::AddWorktree => repo.new_worktree(),
         sidebar::Action::AddSubmodule => repo.new_submodule(),
-        sidebar::Action::RemoveWorktree(p) => repo.confirm_remove_worktree(p),
+        sidebar::Action::RemoveWorktree(p) => repo.confirm_remove_worktree(ctx, p),
         // The app's.
         sidebar::Action::OpenRequest(_)
         | sidebar::Action::OpenIssue(_)

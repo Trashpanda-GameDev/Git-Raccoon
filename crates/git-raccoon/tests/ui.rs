@@ -7374,11 +7374,54 @@ fn shows_submodules_worktrees_and_lfs() {
     h.get_by_label("Create worktree").click_accesskit();
     wait_for(&mut h, "the worktree", |app| extras_state(app).0 == 2);
     assert!(folder.join("README.md").exists());
+    // Its branch can't be checked out here too (Git keeps a branch in one
+    // worktree): its worktree is offered, or its commit here.
+    h.run_ok();
+    menu_item(&mut h, "side-work", "Check out side-work");
+    h.get_by_label_contains("side-work is checked out in the worktree");
+    h.get_by_label("Open that worktree");
+    screenshot(&mut h, "41a-branch-in-worktree");
+    h.get_by_label("Check out its commit here").click();
+    wait_for(&mut h, "its commit, detached", |app| {
+        head_branch(app).is_none() && !app.repo().unwrap().op_running()
+    });
+    assert!(h.state().error().is_none(), "{:?}", h.state().error());
+    // A link inside it to the main repository (as `npm link`, workspaces or
+    // a file: dependency make in node_modules): cut, never followed.
+    std::fs::create_dir_all(folder.join("node_modules")).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(sample.path(), folder.join("node_modules/game")).unwrap();
     let name = folder.file_name().unwrap().to_string_lossy().to_string();
     menu_item(&mut h, &name, "Remove");
-    h.get_by_label("Remove worktree").click();
-    wait_for(&mut h, "the removal", |app| extras_state(app).0 == 1);
+    wait_for(&mut h, "what's in it", |app| {
+        matches!(
+            app.repo().unwrap().dialog.as_ref(),
+            Some(git_raccoon::repo_view::Dialog::Choice { choices, .. }) if !choices.is_empty()
+        )
+    });
+    h.run_ok();
+    #[cfg(unix)]
+    h.get_by_label_contains("node_modules/game, a link to");
+    screenshot(&mut h, "41b-remove-worktree");
+    h.get_by_label_contains("Move to the").click();
+    // To the Trash; or, where there's none (a build machine), deleted when
+    // asked again.
+    wait_for(&mut h, "the removal", |app| {
+        extras_state(app).0 == 1
+            || matches!(
+                app.repo().unwrap().dialog.as_ref(),
+                Some(git_raccoon::repo_view::Dialog::Choice { title, .. }) if title.contains("couldn't take")
+            )
+    });
+    h.run_ok();
+    if extras_state(h.state()).0 != 1 {
+        h.get_by_label("Delete it permanently").click();
+        wait_for(&mut h, "the removal", |app| extras_state(app).0 == 1);
+    }
     assert!(!folder.exists());
+    // What the link pointed to is all there.
+    assert!(sample.dir.join(".git").exists());
+    assert!(sample.dir.join("README.md").exists());
 
     // The submodule opens in its own tab.
     menu_item(&mut h, "vendor/lib", "Open in a tab");

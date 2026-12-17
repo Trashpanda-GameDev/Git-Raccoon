@@ -1,6 +1,7 @@
 //! Submodules, worktrees and Git LFS: what a repository holds besides its
 //! own history.
 
+use std::path::Path;
 use std::sync::OnceLock;
 use std::sync::atomic::AtomicBool;
 
@@ -184,6 +185,24 @@ pub fn add_worktree(path: &str, folder: &str, branch: &str, new: bool, start: &s
             "a worktree needs a folder and a branch".into(),
         ));
     }
+    // Never around the repository or another worktree: removing this one
+    // later would take them with it.
+    let target = resolved(Path::new(path), Path::new(folder.trim()));
+    for w in worktrees(path)? {
+        let there = std::fs::canonicalize(&w.path).unwrap_or_else(|_| w.path.clone().into());
+        if there.starts_with(&target) {
+            let what = if w.main {
+                "the repository"
+            } else {
+                "another worktree"
+            };
+            return Err(Error::Unsupported(format!(
+                "{} contains {what} ({}); choose a folder beside it instead",
+                folder.trim(),
+                w.path
+            )));
+        }
+    }
     if new {
         cli::run(
             path,
@@ -196,22 +215,31 @@ pub fn add_worktree(path: &str, folder: &str, branch: &str, new: bool, start: &s
     }
 }
 
-/// Removes a worktree. Without `force`, Git refuses if it has uncommitted
-/// changes ([`Error::Dirty`]). Its branch stays.
-pub fn remove_worktree(path: &str, folder: &str, force: bool) -> Result<()> {
-    let mut args = vec!["worktree", "remove"];
-    if force {
-        args.push("--force");
-    }
-    args.push(folder);
-    match cli::run(path, &args, None) {
-        Err(Error::Command(text))
-            if text.contains("modified or untracked files") || text.contains("use --force") =>
-        {
-            Err(Error::Dirty(text))
+/// Where `folder` (relative to `base`, or absolute) is, with any links
+/// resolved, for a folder that may not exist yet.
+fn resolved(base: &Path, folder: &Path) -> std::path::PathBuf {
+    let full = if folder.is_absolute() {
+        folder.to_path_buf()
+    } else {
+        base.join(folder)
+    };
+    // The nearest part that exists, resolved, and the rest as written.
+    let mut existing = full.as_path();
+    let mut rest = Vec::new();
+    while !existing.exists() {
+        match (existing.parent(), existing.file_name()) {
+            (Some(up), Some(name)) => {
+                rest.push(name.to_os_string());
+                existing = up;
+            }
+            _ => return full,
         }
-        other => other.map(drop),
     }
+    let mut out = std::fs::canonicalize(existing).unwrap_or_else(|_| existing.to_path_buf());
+    for name in rest.into_iter().rev() {
+        out.push(name);
+    }
+    out
 }
 
 /// Whether the repository stores files with Git LFS.
@@ -430,10 +458,24 @@ mod tests {
         // From inside the new one, it's the current one.
         assert!(worktrees(&folder_s).unwrap()[1].current);
 
-        std::fs::write(folder.join("f.txt"), "dirty\n").unwrap();
-        let err = remove_worktree(t.path(), &folder_s, false).unwrap_err();
-        assert!(matches!(err, Error::Dirty(_)), "{err}");
-        remove_worktree(t.path(), &folder_s, true).unwrap();
+        // Never in a folder around the repository, or around a worktree:
+        // removing that worktree would take them with it.
+        let around = t.dir.parent().unwrap().to_string_lossy().into_owned();
+        let err = add_worktree(t.path(), &around, "wide", true, "HEAD").unwrap_err();
+        assert!(err.to_string().contains("contains the repository"), "{err}");
+        let around_wt = folder.parent().unwrap().to_string_lossy().into_owned();
+        assert!(add_worktree(t.path(), &around_wt, "wider", true, "HEAD").is_err());
+        assert!(
+            t.repo.find_branch("wide", git2::BranchType::Local).is_err(),
+            "nothing made"
+        );
+        crate::worktree_removal::remove(
+            t.path(),
+            &folder_s,
+            &[],
+            crate::worktree_removal::Discard::Permanently,
+        )
+        .unwrap();
         assert_eq!(worktrees(t.path()).unwrap().len(), 1);
         assert!(!folder.exists());
     }

@@ -28,6 +28,9 @@ pub enum Error {
     /// A pull can't fast-forward: both sides have new commits (Git's message).
     #[error("{0}")]
     Diverged(String),
+    /// The Recycle Bin (or the Trash) couldn't take something.
+    #[error("couldn't move it to the Recycle Bin: {0}")]
+    Trash(String),
     /// The user stopped it.
     #[error("cancelled")]
     Cancelled,

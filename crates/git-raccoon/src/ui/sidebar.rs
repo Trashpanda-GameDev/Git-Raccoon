@@ -2100,6 +2100,25 @@ pub fn show(
                             }
                             None => format!("{}\nNo upstream", b.name),
                         };
+                        // Checked out in another worktree: marked, and where.
+                        let tooltip = match extras
+                            .worktrees
+                            .iter()
+                            .find(|w| !w.current && w.branch.as_deref() == Some(b.name.as_str()))
+                        {
+                            Some(w) => {
+                                badges.push(Badge {
+                                    text: icon::TREE_STRUCTURE.into(),
+                                    colour: theme::muted(),
+                                });
+                                let folder = w.path.rsplit(['/', '\\']).next().unwrap_or(&w.path);
+                                format!(
+                                    "{tooltip}\nChecked out in the worktree {folder} ({})",
+                                    w.path
+                                )
+                            }
+                            None => tooltip,
+                        };
                         let is_pinned = pinned.contains(&b.name);
                         let glyph = if b.is_head {
                             icon::CHECK
