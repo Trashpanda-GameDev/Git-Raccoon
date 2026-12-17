@@ -91,6 +91,34 @@ pub fn requests(s: &Session, n: u32) -> Result<(Vec<Request>, bool), String> {
     ))
 }
 
+/// How many unresolved threads each merge request has (its discussions,
+/// one request each).
+pub fn open_threads(s: &Session, numbers: &[u64]) -> std::collections::HashMap<u64, usize> {
+    let mut counts = std::collections::HashMap::new();
+    for n in numbers {
+        let mut cut = false;
+        let Ok(list) = all(
+            s,
+            &format!("/merge_requests/{n}/discussions?per_page=100"),
+            &mut cut,
+        ) else {
+            continue;
+        };
+        let open = list
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|d| d["notes"].as_array().and_then(|notes| notes.first()))
+            .filter(|first| {
+                first["resolvable"].as_bool() == Some(true)
+                    && first["resolved"].as_bool() != Some(true)
+            })
+            .count();
+        counts.insert(*n, open);
+    }
+    counts
+}
+
 pub fn details(s: &Session, number: u64) -> Result<Request, String> {
     let v = get(s, &format!("/merge_requests/{number}"))?;
     let mut r = request(&v);
@@ -949,6 +977,33 @@ mod tests {
         );
         assert!(seen[0].1.contains("authorization: bearer tok"));
         assert_eq!(s.head_ref(12), "merge-requests/12/head");
+    }
+
+    #[test]
+    fn counts_each_merge_requests_open_threads() {
+        let (base, seen) = mock::serve(vec![
+            (
+                200,
+                r#"[{"notes": [{"resolvable": true, "resolved": false}]},
+                    {"notes": [{"resolvable": true, "resolved": true}]},
+                    {"notes": [{"resolvable": false}]}]"#
+                    .into(),
+            ),
+            (
+                200,
+                r#"[{"notes": [{"resolvable": true, "resolved": true}]}]"#.into(),
+            ),
+            (500, "{}".into()),
+        ]);
+        let counts = session(&base).open_threads(&[12, 13, 14]);
+        assert_eq!(counts.get(&12), Some(&1), "one still open");
+        assert_eq!(counts.get(&13), Some(&0), "all resolved");
+        assert_eq!(counts.get(&14), None, "not read: left out");
+        assert!(
+            seen.lock().unwrap()[0]
+                .0
+                .contains("/merge_requests/12/discussions")
+        );
     }
 
     #[test]

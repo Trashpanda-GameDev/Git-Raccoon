@@ -194,6 +194,12 @@ pub struct ForgeView {
     /// it waited last (longer each time, up to five minutes).
     retry_at: Option<std::time::Instant>,
     retry_wait: std::time::Duration,
+    /// How many unresolved threads each listed request has (once counted),
+    /// the counting under way, and the requests asked about since the list
+    /// was last loaded.
+    pub open_threads: std::collections::HashMap<u64, usize>,
+    threads_task: Option<Task<std::collections::HashMap<u64, usize>>>,
+    threads_asked: std::collections::HashSet<u64>,
 }
 
 impl ForgeView {
@@ -232,6 +238,9 @@ impl ForgeView {
             reloading: false,
             retry_at: None,
             retry_wait: std::time::Duration::ZERO,
+            open_threads: std::collections::HashMap::new(),
+            threads_task: None,
+            threads_asked: std::collections::HashSet::new(),
         })
     }
 
@@ -654,6 +663,40 @@ impl ForgeView {
         }
     }
 
+    /// Counts the unresolved threads of the requests listed, in the
+    /// background: those not asked about since the list was loaded.
+    pub fn count_threads(&mut self, ctx: &egui::Context) {
+        if let Some(counts) = self.threads_task.as_ref().and_then(Task::poll) {
+            self.threads_task = None;
+            self.open_threads.extend(counts);
+        }
+        if self.threads_task.is_some() {
+            return;
+        }
+        let Some(account) = self.account.clone() else {
+            return;
+        };
+        let numbers: Vec<u64> = self
+            .requests
+            .as_ref()
+            .and_then(|r| r.as_ref().ok())
+            .into_iter()
+            .flatten()
+            .map(|r| r.number)
+            .filter(|n| !self.threads_asked.contains(n))
+            .collect();
+        if numbers.is_empty() {
+            return;
+        }
+        self.threads_asked.extend(numbers.iter().copied());
+        let project = self.project.clone();
+        self.threads_task = Some(Task::spawn(ctx, move || {
+            forge::accounts::session(&account, &project)
+                .map(|s| s.open_threads(&numbers))
+                .unwrap_or_default()
+        }));
+    }
+
     /// Takes in what's finished loading.
     pub fn poll(&mut self) {
         if let Some((requests, issues)) = self.loading.as_ref().and_then(Task::poll) {
@@ -663,6 +706,8 @@ impl ForgeView {
             self.pages = (1, 1);
             self.more = None;
             let failed = requests.is_err() || issues.is_err();
+            // Listed again: their threads are counted again too.
+            self.threads_asked.clear();
             self.requests = Some(requests.map(|(list, _)| list));
             self.issues = Some(issues.map(|(list, _)| list));
             if failed {
@@ -712,6 +757,7 @@ impl ForgeView {
             && let Some(result) = task.poll()
         {
             if let Ok((_, o)) = &result {
+                self.open_threads.insert(*n, o.unresolved());
                 self.state.rendered.clear();
                 self.state.pending_review = o.pending_review.clone();
                 self.state.merge_pending = true;

@@ -187,6 +187,40 @@ const THREADS: &str = "query($owner: String!, $name: String!, $n: Int!, $after: 
   } }
 }";
 
+/// How many unresolved review threads each request has: asked for 25 at a
+/// time, each under an alias of its own.
+pub fn open_threads(s: &Session, numbers: &[u64]) -> std::collections::HashMap<u64, usize> {
+    let (owner, name) = owner_name(s);
+    let mut counts = std::collections::HashMap::new();
+    for chunk in numbers.chunks(25) {
+        let asks: String = chunk
+            .iter()
+            .map(|n| {
+                format!(
+                    "p{n}: pullRequest(number: {n}) {{ reviewThreads(first: 100) {{ nodes {{ isResolved }} }} }} "
+                )
+            })
+            .collect();
+        let q = format!(
+            "query($owner: String!, $name: String!) {{ repository(owner: $owner, name: $name) {{ {asks}}} }}"
+        );
+        let Ok(v) = query(s, &q, json!({"owner": owner, "name": name})) else {
+            continue;
+        };
+        for n in chunk {
+            let threads = &v["data"]["repository"][format!("p{n}")]["reviewThreads"]["nodes"];
+            if let Some(list) = threads.as_array() {
+                let open = list
+                    .iter()
+                    .filter(|t| t["isResolved"].as_bool() == Some(false))
+                    .count();
+                counts.insert(*n, open);
+            }
+        }
+    }
+    counts
+}
+
 /// The rest of a thread's comments, past its first 100.
 const MORE_COMMENTS: &str = "query($id: ID!, $after: String) {
   node(id: $id) { ... on PullRequestReviewThread {
@@ -1068,6 +1102,23 @@ mod tests {
     use super::super::http::mock;
     use super::super::{Kind, Project};
     use super::*;
+
+    #[test]
+    fn counts_each_pull_requests_open_threads_in_one_query() {
+        let (base, seen) = mock::serve(vec![(
+            200,
+            r#"{"data": {"repository": {
+                "p7": {"reviewThreads": {"nodes": [{"isResolved": false}, {"isResolved": false}, {"isResolved": true}]}},
+                "p8": {"reviewThreads": {"nodes": []}}
+            }}}"#
+                .into(),
+        )]);
+        let counts = session(&base).open_threads(&[7, 8]);
+        assert_eq!((counts.get(&7), counts.get(&8)), (Some(&2), Some(&0)));
+        let seen = seen.lock().unwrap();
+        assert_eq!(seen.len(), 1, "one query for both");
+        assert_eq!(seen[0].0, "POST /api/graphql");
+    }
 
     #[test]
     fn reacts_and_takes_it_back() {

@@ -4346,6 +4346,16 @@ fn shows_merge_requests_and_issues_from_a_self_managed_gitlab() {
             );
         }
     }
+    // Each request in the list says whether it has threads to resolve.
+    wait_for(&mut h, "the requests' open threads", |app| {
+        app.repo()
+            .unwrap()
+            .forge
+            .as_ref()
+            .is_some_and(|f| f.open_threads.contains_key(&12))
+    });
+    h.run_ok();
+    screenshot(&mut h, "56b-request-threads-in-list");
     // An agent reads the request, drafts a comment, and reopens a thread.
     let mut agent = AgentLink::connect(&mut h);
     let (list, error) = agent.call(&mut h, "list_requests", serde_json::json!({}));

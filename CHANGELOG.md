@@ -9,6 +9,7 @@ release page). Newest first; a version's heading is just its number.
 - **Each tab has its own new request**, as it was left when you switch back; a tab's name shows how many are waiting there.
 - **Push and open works for a new branch** (#144): it pushes the branch to the forge's remote, as its upstream, and opens the request, instead of asking where to push and then saying "pushing it didn't work".
 - **No "Open a merge request…" bar for a branch whose request you're already writing** (#145).
+- **See which requests need work at a glance**: each pull/merge request in the sidebar ends with its open threads (💬 2), or a green tick when none are left to resolve. They're counted in the background after the list loads.
 - **Long names in the sidebar's tags no longer cover the row**: a worktree's long branch name, say, ran off the left edge and hid the worktree's own name. Tags now take at most half the row and are cut short with "…" (point at the row for the whole name), and short ones like *gone* keep their width.
 - **Agents prepare requests side by side**: *start_request* takes any `branch`, and `show: false` to prepare it without bringing it to the front; *list_request_drafts* lists what's waiting. They're tagged with the agent's name until you change them, and opening one stays your step.
 

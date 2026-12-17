@@ -377,6 +377,15 @@ impl Session {
         }
     }
 
+    /// How many unresolved threads each of these requests has. Those that
+    /// couldn't be read are left out.
+    pub fn open_threads(&self, numbers: &[u64]) -> std::collections::HashMap<u64, usize> {
+        match self.project.kind {
+            Kind::GitHub => github::open_threads(self, numbers),
+            Kind::GitLab => gitlab::open_threads(self, numbers),
+        }
+    }
+
     /// A page (from 1) of the open issues, newest first, and whether there
     /// are more.
     pub fn issues(&self, page: u32) -> Result<(Vec<Issue>, bool), String> {

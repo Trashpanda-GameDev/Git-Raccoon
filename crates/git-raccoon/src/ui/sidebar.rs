@@ -992,7 +992,7 @@ fn forge_sections(
                 }
                 Some(Ok(_)) => {
                     for r in requests {
-                        let badges: Vec<Badge> = r
+                        let mut badges: Vec<Badge> = r
                             .draft
                             .then(|| Badge {
                                 text: "draft".into(),
@@ -1000,8 +1000,30 @@ fn forge_sections(
                             })
                             .into_iter()
                             .collect();
-                        let tip =
-                            format!("{}\n{} → {} by {}", r.title, r.source, r.target, r.author);
+                        // At the end, whether it needs work: its open
+                        // threads, or a tick when there are none.
+                        let threads = match forge.open_threads.get(&r.number).copied() {
+                            Some(0) => {
+                                badges.push(Badge {
+                                    text: icon::CHECK_CIRCLE.into(),
+                                    colour: theme::add(),
+                                });
+                                "\nNo open threads".to_string()
+                            }
+                            Some(n) => {
+                                badges.push(Badge {
+                                    text: format!("{} {n}", icon::CHAT_CIRCLE_DOTS),
+                                    colour: theme::modified(),
+                                });
+                                let s = if n == 1 { "" } else { "s" };
+                                format!("\n{n} open thread{s}")
+                            }
+                            None => String::new(),
+                        };
+                        let tip = format!(
+                            "{}\n{} → {} by {}{threads}",
+                            r.title, r.source, r.target, r.author
+                        );
                         let response = row(
                             ui,
                             0,

@@ -1531,6 +1531,7 @@ impl App {
         );
         if let Some(f) = &mut repo.forge {
             f.poll();
+            f.count_threads(ctx);
             f.retry_when_due(ctx);
             if std::mem::take(&mut f.state.reviewed)
                 && let Some(crate::forge_view::Opened::Request(n)) = f.open
