@@ -3,6 +3,10 @@
 Each version's notes appear in the app after updating to it (and on its
 release page). Newest first; a version's heading is just its number.
 
+## 1.0.6
+
+- **Terminal tabs are short, with an ×**: a tab is named after its program ("PowerShell", not `C:\Windows\System32\…\powershell.exe`), with the full title when you point at it, and each tab has an × that closes that terminal.
+
 ## 1.0.5
 
 - **The taskbar button stays with the window, for real** (Windows): on some setups (seen on Windows 11 26H2 with two screens scaled differently, buttons shown on the taskbar where the window is open), Git Raccoon's button was always on the screen the window had just left, even while dragging it. The cause was the way Windows was asked to scale the app on each screen ("per-monitor, version 2"); Git Raccoon now uses version 1, which still scales sharply on each screen and keeps the button where the window is. 1.0.4's workaround, which put the button back after a move, is gone.

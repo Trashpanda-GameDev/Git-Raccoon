@@ -7631,6 +7631,22 @@ fn has_a_terminal_under_the_graph() {
     h.run_ok();
     assert!(!h.state().repo().unwrap().terminals.shown);
     assert_eq!(h.state().repo().unwrap().terminals.list.len(), 2);
+
+    // Shown again: each tab has an × that closes its terminal, and the tab
+    // is named after its program, not its path.
+    press(&mut h, egui::Modifiers::COMMAND, Key::Backtick);
+    h.run_ok();
+    assert!(h.state().repo().unwrap().terminals.shown);
+    let tabs = h.get_all_by_label_contains("Close the terminal").count();
+    assert_eq!(tabs, 2, "an × on each tab");
+    h.get_all_by_label_contains("Close the terminal")
+        .last()
+        .unwrap()
+        .click();
+    h.run_ok();
+    assert_eq!(h.state().repo().unwrap().terminals.list.len(), 1);
+    h.get_by_label("Terminal: sh");
+    screenshot(&mut h, "113b-terminal-close");
 }
 
 #[test]

@@ -92,6 +92,39 @@ pub enum Action {
 
 /// Draws the panel along the bottom of `ui`: its tabs and header, then the
 /// terminal in front. `who` says who it commits and signs in as.
+/// A terminal tab's name from the title its program gave: a path to a
+/// program is cut to the program's name ("PowerShell", not
+/// `C:\Windows\…\powershell.exe`), and anything else long to its start.
+pub fn short_title(title: &str) -> String {
+    let title = title.trim();
+    let last = title.rsplit(['/', '\\']).next().unwrap_or(title);
+    let looks_like_path = title.contains(['/', '\\']) && !title.contains(' ')
+        || last.to_ascii_lowercase().ends_with(".exe");
+    let name = if looks_like_path {
+        let stem = last
+            .strip_suffix(".exe")
+            .or_else(|| last.strip_suffix(".EXE"))
+            .unwrap_or(last);
+        match stem.to_ascii_lowercase().as_str() {
+            "powershell" | "pwsh" => "PowerShell".to_string(),
+            "cmd" => "Command Prompt".to_string(),
+            "wsl" => "WSL".to_string(),
+            _ => stem.to_string(),
+        }
+    } else {
+        title.to_string()
+    };
+    const LONGEST: usize = 28;
+    if name.chars().count() > LONGEST {
+        let cut: String = name.chars().take(LONGEST - 1).collect();
+        format!("{}…", cut.trim_end())
+    } else if name.is_empty() {
+        "Terminal".to_string()
+    } else {
+        name
+    }
+}
+
 pub fn show(ui: &mut egui::Ui, terms: &mut Terminals, folder: &str, who: &str) -> Option<Action> {
     let mut action = None;
     let full = terms.full;
@@ -119,15 +152,35 @@ pub fn show(ui: &mut egui::Ui, terms: &mut Terminals, folder: &str, who: &str) -
                     let mut close = None;
                     for (i, (_, t)) in terms.list.iter().enumerate() {
                         let on = i == terms.active;
+                        // A short name ("PowerShell", not its whole path),
+                        // with the title the program gave in full on hover.
+                        let short = short_title(&t.title);
                         let name = if t.ended.is_some() {
-                            format!("{} (ended)", t.title)
+                            format!("{short} (ended)")
                         } else {
-                            t.title.clone()
+                            short
                         };
-                        let tab = ui.selectable_label(on, RichText::new(&name).size(12.0));
+                        let tab = ui
+                            .selectable_label(on, RichText::new(&name).size(12.0))
+                            .on_hover_text(&t.title);
                         let label = format!("Terminal: {name}");
                         ui.ctx()
                             .accesskit_node_builder(tab.id, |n| n.set_label(label));
+                        let x = ui
+                            .add(
+                                egui::Button::new(
+                                    RichText::new(icon::X).size(11.0).color(theme::muted()),
+                                )
+                                .frame(false),
+                            )
+                            .on_hover_text("Close this terminal");
+                        let close_label = format!("Close the terminal {name}");
+                        ui.ctx()
+                            .accesskit_node_builder(x.id, |n| n.set_label(close_label));
+                        if x.clicked() {
+                            close = Some(i);
+                        }
+                        ui.add_space(6.0);
                         if tab.clicked() {
                             terms.active = i;
                             terms.focus_next = true;
@@ -222,4 +275,34 @@ pub fn show(ui: &mut egui::Ui, terms: &mut Terminals, folder: &str, who: &str) -
         }
     });
     action
+}
+
+#[cfg(test)]
+mod tests {
+    use super::short_title;
+
+    #[test]
+    fn names_a_terminal_by_its_program_not_its_path() {
+        assert_eq!(
+            short_title(r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"),
+            "PowerShell"
+        );
+        assert_eq!(
+            short_title(r"C:\Program Files\PowerShell\7\pwsh.exe"),
+            "PowerShell"
+        );
+        assert_eq!(
+            short_title(r"C:\Windows\system32\cmd.exe"),
+            "Command Prompt"
+        );
+        assert_eq!(short_title("/bin/zsh"), "zsh");
+        assert_eq!(short_title("bash"), "bash");
+        // A title of its own stays, cut short when long.
+        assert_eq!(short_title("vim README.md"), "vim README.md");
+        assert_eq!(
+            short_title("ada@machine: ~/Projects/work/stash-box/src"),
+            "ada@machine: ~/Projects/wor…"
+        );
+        assert_eq!(short_title("  "), "Terminal");
+    }
 }
